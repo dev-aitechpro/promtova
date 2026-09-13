@@ -138,3 +138,49 @@ describe('folderPath / folderNameById', () => {
     expect(folderNameById(folders, 'nope')).toBeNull();
   });
 });
+
+// ============ Дополнения ЦЕЛЬ 2 (§6.3 ТЗ) ============
+
+describe('normalizeFolders сохраняет новые поля папок (ЦЕЛЬ 2)', () => {
+  it('iconColor / background / isPinned / isExpanded / metadata проходят нормализацию', () => {
+    const out = normalizeFolders([
+      folder({
+        id: 'f1',
+        name: 'Dev',
+        iconColor: '#FEDCBA',
+        background: '#001122',
+        isPinned: true,
+        isExpanded: false,
+        metadata: { custom: 1 },
+      }),
+    ]);
+    const f = out[0];
+    expect(f.iconColor).toBe('#FEDCBA');
+    expect(f.background).toBe('#001122');
+    expect(f.isPinned).toBe(true);
+    expect(f.isExpanded).toBe(false);
+    expect(f.metadata).toEqual({ custom: 1 });
+    // прежние поля не тронуты (helper по умолчанию даёт Code2)
+    expect(f.icon).toBe('Code2');
+    expect(f.order).toBe(0);
+  });
+});
+
+describe('защита от циклов при перемещении (getDescendantIds)', () => {
+  it('потомок определяется на любой глубине — цикл предотвращаем на уровне стора', () => {
+    const folders = normalizeFolders([
+      folder({ id: 'root', name: 'Root', parent: null }),
+      folder({ id: 'mid', name: 'Mid', parent: 'root' }),
+      folder({ id: 'leaf', name: 'Leaf', parent: 'mid' }),
+    ]);
+    // перенос root под leaf создал бы цикл — потомки leaf не включают root,
+    // но descendants(root) включают leaf, поэтому стор отвергнет перенос.
+    expect(getDescendantIds(folders, 'root')).toEqual(['mid', 'leaf']);
+    expect(getDescendantIds(folders, 'leaf')).toEqual([]);
+  });
+
+  it('самоссылка parent === id игнорируется normalizeFolders', () => {
+    const out = normalizeFolders([folder({ id: 'x', name: 'X', parent: 'x' })]);
+    expect(out[0].parent).toBeNull();
+  });
+});

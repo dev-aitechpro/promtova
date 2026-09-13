@@ -5,6 +5,7 @@ import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
 import { substituteVariables, extractVariables, renderMarkdown, formatRelative, countWords, countChars, getPromptText } from '../utils/promtova';
 import { copyToClipboard, promptTextForCopy } from '../utils/copy';
 import { folderNameById, folderPath } from '../utils/folders';
+import { PromptTitle } from './ui/PromptTitle';
 import { Tag as TagIcon, Plus, Star, Eye, Pencil, Save, Copy, CopyPlus, Trash2, ChevronRight, X, Check, Sparkles, Hash, Keyboard, Folder, Zap, Palette, Layers, ArrowLeft, FileCode2, Type, FolderInput } from 'lucide-react';
 
 // =============== Editor ===============
@@ -227,15 +228,18 @@ const Editor = () => {
               placeholder="Название промпта"
             />
           ) : (
-            <h1 className="truncate text-[17px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {prompt.title}
-            </h1>
+            <PromptTitle
+              title={prompt.title}
+              maxLines={2}
+              className="text-[17px] font-semibold"
+              style={{ color: 'var(--text-primary)' }}
+            />
           )}
           <div className="mt-1.5 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
             <Folder size={11} />
             <span>{prompt.folder}</span>
             <ChevronRight size={10} />
-            <span className="truncate">{prompt.title}</span>
+            <PromptTitle title={prompt.title} maxLines={1} className="text-[11px]" />
             <span className="mx-1 h-3 w-px" style={{ background: 'var(--border-subtle)' }} />
             <FolderInput size={11} />
             <select

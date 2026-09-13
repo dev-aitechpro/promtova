@@ -32,6 +32,7 @@ const Sidebar = () => {
     selectPrompt,
     moveFolderUp,
     moveFolderDown,
+    moveFolder,
     toggleTagFilter,
   } = usePromtovaStore();
   const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, pushToast } =
@@ -41,6 +42,9 @@ const Sidebar = () => {
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Drag&drop папок по дереву (ЦЕЛЬ 2, §4.6)
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   // фокус на поиске по глобальному хоткею (§8.1)
   useEffect(() => {
@@ -140,11 +144,44 @@ const Sidebar = () => {
           aria-expanded={hasChildren ? isOpen : undefined}
           aria-selected={isActive}
           tabIndex={0}
+          draggable
+          onDragStart={(e) => {
+            setDragId(folder.id);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', folder.id);
+          }}
+          onDragEnd={() => {
+            setDragId(null);
+            setDragOverId(null);
+          }}
+          onDragOver={(e) => {
+            if (!dragId || dragId === folder.id) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setDragOverId(folder.id);
+          }}
+          onDragLeave={() => setDragOverId((cur) => (cur === folder.id ? null : cur))}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (dragId && dragId !== folder.id) {
+              // moveFolder защищён от циклов (нельзя вложить папку в её потомка)
+              moveFolder(dragId, folder.id);
+            }
+            setDragId(null);
+            setDragOverId(null);
+          }}
           className="group flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] transition-colors"
           style={{
             paddingLeft: 8 + depth * 12,
-            background: isActive ? 'var(--accent-subtle)' : 'transparent',
+            background: isActive
+              ? 'var(--accent-subtle)'
+              : dragOverId === folder.id
+                ? 'var(--bg-active)'
+                : 'transparent',
             color: isActive ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            outline: dragOverId === folder.id ? '1px dashed var(--accent-primary)' : undefined,
+            outlineOffset: '-2px',
           }}
           onClick={() => {
             selectFolder(folder.id);
@@ -363,7 +400,23 @@ const Sidebar = () => {
           </button>
         </div>
 
-        <div role="tree" aria-label="Папки">
+        <div
+          role="tree"
+          aria-label="Папки"
+          onDragOver={(e) => {
+            // Бросок мимо строк = перенос в корень
+            if (!dragId) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }}
+          onDrop={(e) => {
+            if (!dragId) return;
+            e.preventDefault();
+            moveFolder(dragId, null);
+            setDragId(null);
+            setDragOverId(null);
+          }}
+        >
           {rootFolders.map((f) => (
             <FolderRow key={f.id} folder={f} depth={0} />
           ))}

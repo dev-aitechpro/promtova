@@ -12,10 +12,10 @@ import UpdateBanner from './components/UpdateBanner';
 
 import SettingsModal from './components/modals/SettingsModal';
 import ExportModal from './components/modals/ExportModal';
-import FolderModal from './components/modals/FolderModal';
+import FolderEditor from './components/modals/FolderEditor';
+import MoveDialog from './components/modals/MoveDialog';
 import ShortcutsModal from './components/modals/ShortcutsModal';
 import ThemeEditorModal from './components/modals/ThemeEditorModal';
-import RenameFolderModal from './components/modals/RenameFolderModal';
 import RenamePromptModal from './components/modals/RenamePromptModal';
 import ConfirmDeleteFolderModal from './components/modals/ConfirmDeleteFolderModal';
 import TagModal from './components/modals/TagModal';
@@ -71,10 +71,10 @@ export default function App() {
 
       <SettingsModal />
       <ExportModal />
-      <FolderModal />
+      <FolderEditor />
+      <MoveDialog />
       <ShortcutsModal />
       <ThemeEditorModal />
-      <RenameFolderModal />
       <RenamePromptModal />
       <ConfirmDeleteFolderModal />
       <TagModal />

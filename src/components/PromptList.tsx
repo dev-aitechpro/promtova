@@ -4,6 +4,7 @@ import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
 import { extractVariables, fuzzyMatch, formatRelative, getPromptText } from '../utils/promtova';
 import { folderNameById, folderPath } from '../utils/folders';
+import { PromptTitle } from './ui/PromptTitle';
 import type { Prompt } from '../shared/types';
 import { Plus, Star, FileText, X, Check, Zap, ArrowUpDown, Pencil, Type, FolderInput } from 'lucide-react';
 import { copyToClipboard } from '../utils/copy';
@@ -288,12 +289,12 @@ const PromptCard = ({
       }}
     >
       <div className="flex items-start justify-between gap-2">
-        <h3
-          className="line-clamp-1 flex-1 text-[13px] font-semibold"
+        <PromptTitle
+          title={prompt.title}
+          maxLines={2}
+          className="flex-1 text-[13px] font-semibold"
           style={{ color: active ? 'var(--accent-primary)' : 'var(--text-primary)' }}
-        >
-          {prompt.title}
-        </h3>
+        />
         <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
           <button
             onClick={(e) => {

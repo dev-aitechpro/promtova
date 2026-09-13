@@ -345,3 +345,16 @@ select:focus-visible,
 .toast-enter {
   animation: slideDown 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* Адаптивный заголовок промта: safe-zone, не прилипаем к краям и не расползаемся (§3.5 ТЗ) */
+.prompt-title {
+  padding-inline: 8px;
+  margin-inline: 2px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  hyphens: auto;
+  text-align: left;
+}

@@ -59,6 +59,53 @@ const reorderSiblings = (
   return folders.map((f) => (orderById.has(f.id) ? { ...f, order: orderById.get(f.id)! } : f));
 };
 
+/**
+ * Миграция данных старых версий (§3.6, §4.3):
+ *  - числовые id промптов → строки, названия папок → id;
+ *  - v2 → v3: дефолты новых полей папок (iconColor/background/isPinned/isExpanded/metadata)
+ *    проставляются через `normalizeFolder`; поля не удаляются и не переименовываются.
+ * Вынесена из persist-конфига для тестируемости.
+ */
+export const migratePersisted = (
+  persisted: unknown,
+  version: number,
+): {
+  prompts: Prompt[];
+  folders: Folder[];
+  selectedFolderId: string;
+  editorMode: EditorMode;
+  sortBy: SortKey;
+  autosave: boolean;
+  editorFontSize: number;
+} => {
+  const p = (persisted ?? {}) as Record<string, unknown>;
+  const prompts = (Array.isArray(p.prompts) ? p.prompts : [])
+    .map((x) => normalizePrompt(x))
+    .filter((x): x is Prompt => x !== null);
+  const folders = normalizeFolders(
+    (Array.isArray(p.folders) ? p.folders : [])
+      .map(normalizeFolder)
+      .filter((x): x is Folder => x !== null),
+  );
+
+  // v1 хранил в selectedFolder НАЗВАНИЕ папки — переводим в id
+  let selectedFolderId = typeof p.selectedFolder === 'string' ? p.selectedFolder : 'all';
+  if (version < 2 && selectedFolderId !== 'all' && selectedFolderId !== 'starred') {
+    selectedFolderId = folders.find((f) => f.name === selectedFolderId)?.id ?? 'all';
+  }
+
+  return {
+    prompts: prompts.length ? prompts : seedPrompts,
+    folders: folders.length ? folders : normalizeFolders(seedFolders),
+    selectedFolderId,
+    editorMode: (p.editorMode as EditorMode) ?? 'edit',
+    sortBy: (p.sortBy as SortKey) ?? 'updated',
+    autosave: p.autosave !== false,
+    editorFontSize:
+      typeof p.editorFontSize === 'number' ? Math.min(20, Math.max(10, p.editorFontSize)) : 13,
+  };
+};
+
 interface PromtovaState {
   prompts: Prompt[];
   folders: Folder[];
@@ -94,11 +141,19 @@ interface PromtovaState {
   selectFolder: (folderId: string) => void;
   createFolder: (name: string, opts?: CreateFolderOptions) => void;
   renameFolder: (id: string, newName: string) => void;
-  deleteFolder: (id: string) => void;
+  deleteFolder: (id: string, strategy?: 'promote' | 'cascade') => void;
   moveFolderUp: (id: string) => void;
   moveFolderDown: (id: string) => void;
   updateFolderStyle: (id: string, patch: { icon?: string; color?: string }) => void;
   countFolderPrompts: (id: string) => number;
+
+  // Полная редакторская доступность (ЦЕЛЬ 2, §4.4):
+  updateFolder: (id: string, patch: Partial<Folder>) => void;
+  moveFolder: (id: string, newParent: string | null, newOrder?: number) => void;
+  reorderFolders: (parentId: string | null, orderedIds: string[]) => void;
+  duplicateFolder: (id: string) => void;
+  toggleFolderPin: (id: string) => void;
+  toggleFolderExpanded: (id: string) => void;
 
   // Импорт (§5)
   applyImport: (
@@ -109,6 +164,15 @@ interface PromtovaState {
 
   // Перемещение промпта между папками
   movePromptToFolder: (id: PromptId, folderName: string) => void;
+
+  // Полная редакторская доступность промтов (ЦЕЛЬ 2, §4.4):
+  movePrompt: (id: PromptId, newFolderName: string, newOrder?: number) => void;
+  bulkMovePrompts: (ids: PromptId[], newFolderName: string) => void;
+  reorderPrompts: (folderName: string, orderedIds: PromptId[]) => void;
+  updatePromptAppearance: (
+    id: PromptId,
+    patch: Pick<Prompt, 'icon' | 'color' | 'background' | 'isPinned'>,
+  ) => void;
 
   // Теги
   toggleTagFilter: (tag: string) => void;
@@ -324,14 +388,57 @@ export const usePromtovaStore = create<PromtovaState>()(
         });
       },
 
-      deleteFolder: (id) => {
+      deleteFolder: (id, strategy = 'cascade') => {
         const s = get();
         if (!s.folders.some((f) => f.id === id)) return;
-        // каскад по поддереву (§3.1)
+        const target = s.folders.find((f) => f.id === id)!;
         const removedIds = new Set([id, ...getDescendantIds(s.folders, id)]);
         const removedNames = new Set(
           s.folders.filter((f) => removedIds.has(f.id)).map((f) => f.name),
         );
+
+        if (strategy === 'promote') {
+          // Дочерние папки и промпты поднимаем на уровень родителя удаляемой папки.
+          const newParent = target.parent ?? null;
+          const newParentName = newParent
+            ? s.folders.find((f) => f.id === newParent)?.name ?? null
+            : null;
+          // Промты удаляемой папки и всех её потомков переводим в родителя (или в корень).
+          const prompts = s.prompts.map((p) =>
+            removedNames.has(p.folder)
+              ? {
+                  ...p,
+                  folder:
+                    newParentName ??
+                    (s.folders.some((f) => f.name === 'Development')
+                      ? 'Development'
+                      : newParentName ?? p.folder),
+                }
+              : p,
+          );
+          // Детей поднимаем на уровень выше, удаляем только саму папку.
+          const folders = normalizeFolders(
+            s.folders
+              .filter((f) => f.id !== id)
+              .map((f) =>
+                f.parent === id
+                  ? { ...f, parent: newParent }
+                  : removedIds.has(f.id)
+                    ? f // глубже входящие подпапки удаляются каскадно
+                    : f,
+              ),
+          );
+          set({
+            prompts,
+            folders,
+            tags: recomputeTags(prompts),
+            selectedFolderId: removedIds.has(s.selectedFolderId) ? 'all' : s.selectedFolderId,
+            // Раскрыть родителя, чтобы поднятые дети были видны.
+          });
+          return;
+        }
+
+        // cascade — существующее поведение v2.0.1.
         const prompts = s.prompts.filter((p) => !removedNames.has(p.folder));
         const folders = normalizeFolders(
           s.folders
@@ -379,6 +486,148 @@ export const usePromtovaStore = create<PromtovaState>()(
         const ids = new Set([id, ...getDescendantIds(s.folders, id)]);
         const names = new Set(s.folders.filter((f) => ids.has(f.id)).map((f) => f.name));
         return s.prompts.filter((p) => names.has(p.folder)).length;
+      },
+
+      // ===== Полная редакторская доступность папок (ЦЕЛЬ 2, §4.4) =====
+
+      updateFolder: (id, patch) => {
+        const s = get();
+        const target = s.folders.find((f) => f.id === id);
+        if (!target) return;
+        // Смена родителя — защита от цикла и согласованность children.
+        if (patch.parent !== undefined && patch.parent !== target.parent) {
+          if (patch.parent === id) return;
+          const desc = getDescendantIds(s.folders, id);
+          if (desc.includes(patch.parent ?? '')) return;
+        }
+        // Переименование — согласованность prompt.folder (см. §2.1 ТЗ / renameFolder).
+        const cleanName = typeof patch.name === 'string' ? patch.name.trim() : null;
+        if (cleanName !== null && cleanName !== target.name) {
+          // дубликат имени в той же группе игнорируем
+          if (
+            s.folders.some(
+              (f) => f.name === cleanName && (f.parent ?? null) === target.parent && f.id !== id,
+            )
+          ) {
+            return;
+          }
+          const prompts = s.prompts.map((p) =>
+            p.folder === target.name
+              ? {
+                  ...p,
+                  folder: cleanName,
+                  path: p.path.startsWith(target.name)
+                    ? p.path.replace(target.name, cleanName)
+                    : p.path,
+                }
+              : p,
+          );
+          set((st) => ({
+            prompts,
+            tags: recomputeTags(prompts),
+            folders: normalizeFolders(
+              st.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+            ),
+          }));
+          return;
+        }
+        set((st) => ({
+          folders: normalizeFolders(
+            st.folders.map((f) => (f.id === id ? { ...f, ...patch } : f)),
+          ),
+        }));
+      },
+
+      moveFolder: (id, newParent, newOrder) => {
+        const s = get();
+        const target = s.folders.find((f) => f.id === id);
+        if (!target) return;
+        if (newParent === id) return; // нельзя вложить в себя
+        const desc = getDescendantIds(s.folders, id);
+        if (newParent !== null && desc.includes(newParent)) return; // нельзя в потомка
+
+        const next = s.folders.map((f) =>
+          f.id === id ? { ...f, parent: newParent } : f,
+        );
+        // Порядок: если задан — применяем, иначе ставим в конец нового списка сиблингов.
+        const sibs = getSiblings(next, newParent);
+        const from = sibs.findIndex((f) => f.id === id);
+        const to =
+          newOrder !== undefined && newOrder >= 0 && newOrder < sibs.length
+            ? newOrder
+            : sibs.length - 1;
+        const reordered = reorderSiblings(next, newParent, from, to);
+        set({ folders: normalizeFolders(reordered) });
+      },
+
+      reorderFolders: (parentId, orderedIds) => {
+        set((s) => {
+          const byId = new Map(orderedIds.map((id, i) => [id, i]));
+          const folders = s.folders.map((f) =>
+            (f.parent ?? null) === parentId && byId.has(f.id)
+              ? { ...f, order: byId.get(f.id)! }
+              : f,
+          );
+          return { folders: normalizeFolders(folders) };
+        });
+      },
+
+      duplicateFolder: (id) => {
+        const s = get();
+        if (!s.folders.some((f) => f.id === id)) return;
+        // Копируем всё поддерево с новыми id и перестроенными parent-связями.
+        const desc = [id, ...getDescendantIds(s.folders, id)];
+        const idMap = new Map<string, string>();
+        desc.forEach((oldId) => idMap.set(oldId, newId()));
+        const idToName = new Map(s.folders.map((f) => [f.id, f.name]));
+        const byId = new Map(s.folders.map((f) => [f.id, f]));
+
+        const origin = byId.get(id)!;
+        const newRootName = `${origin.name} (копия)`;
+        const copies: Folder[] = desc.map((oldId) => {
+          const src = byId.get(oldId)!;
+          const parentId =
+            src.parent && idMap.has(src.parent) ? idMap.get(src.parent)! : src.parent;
+          return {
+            ...src,
+            id: idMap.get(oldId)!,
+            name: oldId === id ? newRootName : src.name,
+            parent: parentId,
+            children: [],
+          };
+        });
+        // children пересоберём через normalizeFolders (parent — источник истины).
+        const folders = normalizeFolders([...s.folders, ...copies]);
+
+        // Промты внутри поддерева тоже копируем в новую папку.
+        const names = new Set(desc.map((d) => idToName.get(d)));
+        const extra: Prompt[] = [];
+        s.prompts.forEach((p) => {
+          if (names.has(p.folder)) {
+            extra.push({ ...p, id: newId(), title: p.title, folder: newRootName });
+          }
+        });
+        set({
+          folders,
+          prompts: [...s.prompts, ...extra],
+          tags: recomputeTags([...s.prompts, ...extra]),
+        });
+      },
+
+      toggleFolderPin: (id) => {
+        set((s) => ({
+          folders: normalizeFolders(
+            s.folders.map((f) => (f.id === id ? { ...f, isPinned: !f.isPinned } : f)),
+          ),
+        }));
+      },
+
+      toggleFolderExpanded: (id) => {
+        set((s) => ({
+          folders: normalizeFolders(
+            s.folders.map((f) => (f.id === id ? { ...f, isExpanded: !(f.isExpanded ?? true) } : f)),
+          ),
+        }));
       },
 
       // ============ Импорт (§5) ============
@@ -509,6 +758,88 @@ export const usePromtovaStore = create<PromtovaState>()(
         }));
       },
 
+      // ===== Полная редакторская доступность промтов (ЦЕЛЬ 2, §4.4) =====
+
+      movePrompt: (id, newFolderName, newOrder) => {
+        const clean = newFolderName.trim();
+        if (!clean) return;
+        const s = get();
+        let folders = s.folders;
+        if (!s.folders.some((f) => f.name === clean)) {
+          const nf: Folder = {
+            id: newId(),
+            name: clean,
+            parent: null,
+            children: [],
+            icon: 'Folder',
+            color: '#FF6B35',
+            order: getSiblings(s.folders, null).length,
+          };
+          folders = normalizeFolders([...s.folders, nf]);
+        }
+        set((st) => ({
+          folders,
+          prompts: st.prompts.map((p) =>
+            p.id === id
+              ? {
+                  ...p,
+                  folder: clean,
+                  order: newOrder,
+                  path: `${clean}/${p.title}`,
+                  updatedAt: new Date().toISOString(),
+                }
+              : p,
+          ),
+        }));
+      },
+
+      bulkMovePrompts: (ids, newFolderName) => {
+        const clean = newFolderName.trim();
+        if (!clean) return;
+        const s = get();
+        let folders = s.folders;
+        if (!s.folders.some((f) => f.name === clean)) {
+          const nf: Folder = {
+            id: newId(),
+            name: clean,
+            parent: null,
+            children: [],
+            icon: 'Folder',
+            color: '#FF6B35',
+            order: getSiblings(s.folders, null).length,
+          };
+          folders = normalizeFolders([...s.folders, nf]);
+        }
+        const setIds = new Set(ids);
+        set((st) => ({
+          folders,
+          prompts: st.prompts.map((p, i) =>
+            setIds.has(p.id)
+              ? { ...p, folder: clean, order: i, path: `${clean}/${p.title}`, updatedAt: new Date().toISOString() }
+              : p,
+          ),
+        }));
+      },
+
+      reorderPrompts: (folderName, orderedIds) => {
+        const byId = new Map(orderedIds.map((id, i) => [id, i]));
+        set((s) => ({
+          prompts: s.prompts.map((p) =>
+            p.folder === folderName && byId.has(p.id)
+              ? { ...p, order: byId.get(p.id)! }
+              : p,
+          ),
+        }));
+      },
+
+      updatePromptAppearance: (id, patch) => {
+        set((s) => ({
+          prompts: s.prompts.map((p) =>
+            p.id === id ? { ...p, ...patch, updatedAt: new Date().toISOString() } : p,
+          ),
+        }));
+      },
+
       // ============ Теги ============
 
       toggleTagFilter: (tag) => {
@@ -554,7 +885,7 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 2,
+      version: 3,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
@@ -566,37 +897,8 @@ export const usePromtovaStore = create<PromtovaState>()(
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий: числовые id -> строки, названия папок -> id (§3.6, §4.3). */
-      migrate: (persisted, version) => {
-        const p = (persisted ?? {}) as Record<string, unknown>;
-        const prompts = (Array.isArray(p.prompts) ? p.prompts : [])
-          .map((x) => normalizePrompt(x))
-          .filter((x): x is Prompt => x !== null);
-        const folders = normalizeFolders(
-          (Array.isArray(p.folders) ? p.folders : [])
-            .map(normalizeFolder)
-            .filter((x): x is Folder => x !== null),
-        );
-
-        // v1 хранил в selectedFolder НАЗВАНИЕ папки — переводим в id
-        let selectedFolderId = typeof p.selectedFolder === 'string' ? p.selectedFolder : 'all';
-        if (version < 2 && selectedFolderId !== 'all' && selectedFolderId !== 'starred') {
-          selectedFolderId = folders.find((f) => f.name === selectedFolderId)?.id ?? 'all';
-        }
-
-        return {
-          prompts: prompts.length ? prompts : seedPrompts,
-          folders: folders.length ? folders : normalizeFolders(seedFolders),
-          selectedFolderId,
-          editorMode: (p.editorMode as EditorMode) ?? 'edit',
-          sortBy: (p.sortBy as SortKey) ?? 'updated',
-          autosave: p.autosave !== false,
-          editorFontSize:
-            typeof p.editorFontSize === 'number'
-              ? Math.min(20, Math.max(10, p.editorFontSize))
-              : 13,
-        };
-      },
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3. */
+      migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {
         const merged = { ...current, ...(persisted as Partial<PromtovaState>) };
@@ -750,6 +1052,15 @@ interface UIState {
   renamePromptId: PromptId | null; // §7.3
   deleteFolderId: string | null; // §8.6
   mergeImport: ParsedImport | null; // §5.1
+  deleteStrategy: 'promote' | 'cascade'; // §5.4 — выбор стратегии удаления папки
+
+  // Полная редакторская доступность (ЦЕЛЬ 2): единая форма FolderEditor.
+  folderEditorOpen: boolean;
+  folderEditTargetId: string | null; // null => создание
+  folderEditorParentId: string | null; // предвыбранный родитель при создании
+
+  // Модалка перемещения папки/промта.
+  moveDialogTarget: { entityType: 'folder' | 'prompt'; entityId: string } | null;
 
   toasts: Toast[];
 
@@ -774,6 +1085,12 @@ interface UIState {
   openMerge: (data: ParsedImport) => void;
   closeMerge: () => void;
 
+  openFolderEditor: (targetId: string | null, parentId?: string | null) => void;
+  closeFolderEditor: () => void;
+  openMoveDialog: (entityType: 'folder' | 'prompt', entityId: string) => void;
+  closeMoveDialog: () => void;
+  setDeleteStrategy: (s: 'promote' | 'cascade') => void;
+
   pushToast: (t: Omit<Toast, 'id'>) => void;
   dismissToast: (id: number) => void;
 }
@@ -792,14 +1109,23 @@ export const useUIStore = create<UIState>((set) => ({
   renamePromptId: null,
   deleteFolderId: null,
   mergeImport: null,
+  deleteStrategy: 'cascade',
+  folderEditorOpen: false,
+  folderEditTargetId: null,
+  folderEditorParentId: null,
+  moveDialogTarget: null,
   toasts: [],
 
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
   openExport: () => set({ exportOpen: true }),
   closeExport: () => set({ exportOpen: false }),
-  openFolderModal: (parentId = null) => set({ folderModalOpen: true, folderModalParentId: parentId }),
-  closeFolderModal: () => set({ folderModalOpen: false, folderModalParentId: null }),
+  openFolderModal: (parentId = null) =>
+    // Создание папки идёт через единую форму FolderEditor (ЦЕЛЬ 2, §5.1):
+    // create == edit, targetId = null.
+    set({ folderEditorOpen: true, folderEditTargetId: null, folderEditorParentId: parentId }),
+  closeFolderModal: () =>
+    set({ folderEditorOpen: false, folderEditTargetId: null, folderEditorParentId: null }),
   openTagModal: () => set({ tagModalOpen: true }),
   closeTagModal: () => set({ tagModalOpen: false }),
   openThemeEditor: () => set({ themeEditorOpen: true }),
@@ -814,6 +1140,19 @@ export const useUIStore = create<UIState>((set) => ({
   closeDeleteFolder: () => set({ deleteFolderId: null }),
   openMerge: (data) => set({ mergeImport: data }),
   closeMerge: () => set({ mergeImport: null }),
+
+  // Единая форма редакции папки: targetId null => создание.
+  openFolderEditor: (targetId, parentId = null) =>
+    set({
+      folderEditorOpen: true,
+      folderEditTargetId: targetId,
+      folderEditorParentId: parentId,
+    }),
+  closeFolderEditor: () =>
+    set({ folderEditorOpen: false, folderEditTargetId: null, folderEditorParentId: null }),
+  openMoveDialog: (entityType, entityId) => set({ moveDialogTarget: { entityType, entityId } }),
+  closeMoveDialog: () => set({ moveDialogTarget: null }),
+  setDeleteStrategy: (s) => set({ deleteStrategy: s }),
 
   pushToast: (t) => {
     const id = ++toastCounter;

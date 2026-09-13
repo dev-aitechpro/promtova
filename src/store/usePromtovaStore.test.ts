@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { usePromtovaStore } from './usePromtovaStore';
+import { usePromtovaStore, migratePersisted } from './usePromtovaStore';
 import { normalizeFolders } from '../utils/folders';
 import { extractVariables, getPromptText } from '../utils/promtova';
 import { detectConflicts } from '../utils/importExport';
@@ -292,5 +292,269 @@ describe('промпты (§4.3)', () => {
     s().renamePrompt('p1', 'New');
     expect(s().prompts[0].title).toBe('New');
     expect(s().prompts[0].path).toBe('Dev/New');
+  });
+});
+
+// ============ Полная редакторская доступность (ЦЕЛЬ 2, §6.2 ТЗ) ============
+
+describe('миграция v2→v3 (migratePersisted)', () => {
+  it('проставляет дефолты новых полей папок без потери данных', () => {
+    const migrated = migratePersisted(
+      {
+        prompts: [
+          {
+            id: 1,
+            title: 'T',
+            content: 'x',
+            folder: 'Dev',
+            vars: {},
+            starred: false,
+            createdAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+        folders: [{ id: 'f1', name: 'Dev', parent: null, children: [], order: 0 }],
+        selectedFolderId: 'all',
+      },
+      2,
+    );
+    const f = migrated.folders[0];
+    expect(f.name).toBe('Dev');
+    // дефолты v3
+    expect(f.iconColor).toBe('#FFFFFF');
+    expect(f.background).toBe('transparent');
+    expect(f.isPinned).toBe(false);
+    expect(f.isExpanded).toBe(true);
+    expect(f.metadata).toEqual({});
+    // старые поля сохранены
+    expect(f.icon).toBe('Folder');
+    // числовой id промпта → строка
+    expect(migrated.prompts[0].id).toBe('1');
+    expect(migrated.prompts[0].folder).toBe('Dev');
+  });
+});
+
+describe('updateFolder (полная редакция)', () => {
+  it('обновляет все поля, доступные при создании, включая новые', () => {
+    reset([prompt({ id: 'p1', folder: 'Dev' })], [folder({ id: 'f1', name: 'Dev' })]);
+    s().updateFolder('f1', {
+      name: 'Dev2',
+      icon: 'Code2',
+      color: '#123456',
+      iconColor: '#FEDCBA',
+      background: '#001122',
+      isPinned: true,
+      isExpanded: false,
+      metadata: { custom: 1 },
+    });
+    const f = s().folders[0];
+    expect(f.name).toBe('Dev2');
+    expect(f.icon).toBe('Code2');
+    expect(f.color).toBe('#123456');
+    expect(f.iconColor).toBe('#FEDCBA');
+    expect(f.background).toBe('#001122');
+    expect(f.isPinned).toBe(true);
+    expect(f.isExpanded).toBe(false);
+    expect(f.metadata).toEqual({ custom: 1 });
+  });
+
+  it('игнорирует смену parent на собственного потомка (защита от цикла)', () => {
+    s().createFolder('Root');
+    const rootId = s().folders.find((f) => f.name === 'Root')!.id;
+    s().createFolder('Child', { parent: rootId });
+    s().updateFolder(rootId, { parent: s().folders.find((f) => f.name === 'Child')!.id });
+    expect(s().folders.find((f) => f.id === rootId)!.parent).toBeNull();
+  });
+
+  it('обновляет prompt.folder при переименовании через updateFolder', () => {
+    reset([prompt({ id: 'p1', folder: 'Dev' })], [folder({ id: 'f1', name: 'Dev' })]);
+    s().updateFolder('f1', { name: 'DevX' });
+    expect(s().prompts[0].folder).toBe('DevX');
+  });
+});
+
+describe('moveFolder (свободное перемещение)', () => {
+  it('переносит папку под другую (в конец списка сиблингов)', () => {
+    s().createFolder('A');
+    s().createFolder('B');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    const b = s().folders.find((f) => f.name === 'B')!.id;
+    s().moveFolder(a, b);
+    expect(s().folders.find((f) => f.id === a)!.parent).toBe(b);
+    // children родителя перестроен
+    expect(s().folders.find((f) => f.id === b)!.children).toContain(a);
+  });
+
+  it('задаёт порядок при переносе (newOrder)', () => {
+    s().createFolder('A');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    s().createFolder('C', { parent: a });
+    s().createFolder('D', { parent: a });
+    const d = s().folders.find((f) => f.name === 'D')!.id;
+    s().moveFolder(d, a, 0);
+    const sibs = s()
+      .folders.filter((f) => f.parent === a)
+      .sort((x, y) => x.order - y.order);
+    expect(sibs[0].name).toBe('D');
+    expect(sibs[1].name).toBe('C');
+  });
+
+  it('запрещает вложение папки в собственную (id)', () => {
+    s().createFolder('A');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    s().moveFolder(a, a);
+    expect(s().folders.find((f) => f.id === a)!.parent).toBeNull();
+  });
+
+  it('запрещает вложение папки в её потомка (цикл)', () => {
+    s().createFolder('Root');
+    const rootId = s().folders.find((f) => f.name === 'Root')!.id;
+    s().createFolder('Child', { parent: rootId });
+    s().moveFolder(rootId, s().folders.find((f) => f.name === 'Child')!.id);
+    expect(s().folders.find((f) => f.id === rootId)!.parent).toBeNull();
+  });
+
+  it('переносит поддерево целиком (дети следуют за папкой)', () => {
+    s().createFolder('A');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    s().createFolder('A1', { parent: a });
+    s().createFolder('B');
+    const b = s().folders.find((f) => f.name === 'B')!.id;
+    s().moveFolder(a, b);
+    const a1 = s().folders.find((f) => f.name === 'A1')!;
+    expect(a1.parent).toBe(a);
+    expect(s().folders.find((f) => f.id === a)!.parent).toBe(b);
+  });
+});
+
+describe('reorderFolders (консистентность order и children)', () => {
+  it('переставляет сиблингов и синхронизирует order', () => {
+    s().createFolder('A');
+    s().createFolder('B');
+    s().createFolder('C');
+    const ids = s().folders.map((f) => f.id);
+    s().reorderFolders(null, [ids[2], ids[0], ids[1]]);
+    const names = s().folders.sort((a, b) => a.order - b.order).map((f) => f.name);
+    expect(names).toEqual(['C', 'A', 'B']);
+    expect(s().folders.find((f) => f.id === ids[2])!.order).toBe(0);
+  });
+
+  it('не трогает папки другого родителя', () => {
+    s().createFolder('P');
+    const p = s().folders.find((f) => f.name === 'P')!.id;
+    s().createFolder('X', { parent: p });
+    s().createFolder('Y');
+    const x = s().folders.find((f) => f.name === 'X')!.id;
+    s().reorderFolders(null, [s().folders.find((f) => f.name === 'Y')!.id, x]);
+    // X остался под P со своим order
+    const xAfter = s().folders.find((f) => f.id === x)!;
+    expect(xAfter.parent).toBe(p);
+  });
+});
+
+describe('deleteFolder: promote vs cascade', () => {
+  it('promote: дети и промпты поднимаются в родителя, сама папка удаляется', () => {
+    s().createFolder('Root');
+    const rootId = s().folders.find((f) => f.name === 'Root')!.id;
+    s().createFolder('Child', { parent: rootId });
+    reset([prompt({ id: 'p1', folder: 'Child' })], s().folders);
+    s().deleteFolder(s().folders.find((f) => f.name === 'Child')!.id, 'promote');
+    expect(s().folders.some((f) => f.name === 'Child')).toBe(false);
+    expect(s().prompts[0].folder).toBe('Root'); // поднят в родителя
+    expect(s().folders.some((f) => f.name === 'Root')).toBe(true);
+  });
+
+  it('cascade: удаляет поддерево вместе с промптами', () => {
+    s().createFolder('Root');
+    const rootId = s().folders.find((f) => f.name === 'Root')!.id;
+    s().createFolder('Child', { parent: rootId });
+    reset([prompt({ id: 'p1', folder: 'Child' })], s().folders);
+    s().deleteFolder(s().folders.find((f) => f.name === 'Child')!.id, 'cascade');
+    expect(s().folders.some((f) => f.name === 'Child')).toBe(false);
+    expect(s().prompts).toHaveLength(0); // промпт удалён
+  });
+});
+
+describe('movePrompt / bulkMovePrompts / reorderPrompts', () => {
+  it('movePrompt переносит промпт в другую папку (по имени) с order', () => {
+    s().createFolder('A');
+    s().createFolder('B');
+    reset([prompt({ id: 'p1', folder: 'A' })], s().folders);
+    s().movePrompt('p1', 'B', 0);
+    expect(s().prompts[0].folder).toBe('B');
+    expect(s().prompts[0].order).toBe(0);
+  });
+
+  it('bulkMovePrompts переносит набор промптов', () => {
+    s().createFolder('A');
+    s().createFolder('B');
+    reset([prompt({ id: 'p1', folder: 'A' }), prompt({ id: 'p2', folder: 'A' })], s().folders);
+    s().bulkMovePrompts(['p1', 'p2'], 'B');
+    expect(s().prompts.every((p) => p.folder === 'B')).toBe(true);
+  });
+
+  it('reorderPrompts выставляет order по переданному списку', () => {
+    reset(
+      [prompt({ id: 'p1', folder: 'A' }), prompt({ id: 'p2', folder: 'A' })],
+      [folder({ id: 'fA', name: 'A' })],
+    );
+    s().reorderPrompts('A', ['p2', 'p1']);
+    expect(s().prompts.find((p) => p.id === 'p2')!.order).toBe(0);
+    expect(s().prompts.find((p) => p.id === 'p1')!.order).toBe(1);
+  });
+});
+
+describe('duplicateFolder (глубокая копия поддерева)', () => {
+  it('копирует папку, подпапку и промпты с новыми id', () => {
+    s().createFolder('Root');
+    const rootId = s().folders.find((f) => f.name === 'Root')!.id;
+    s().createFolder('Sub', { parent: rootId });
+    reset([prompt({ id: 'p1', folder: 'Root' })], s().folders);
+    const before = s().folders.length;
+    s().duplicateFolder(rootId);
+    const copy = s().folders.find((f) => f.name === 'Root (копия)');
+    expect(copy).toBeDefined();
+    expect(s().folders.length).toBe(before + 2); // копия корня + копия Sub
+    // подпапка скопирована и привязана к копии
+    const subCopy = s().folders.find((f) => f.name === 'Sub' && f.parent === copy!.id);
+    expect(subCopy).toBeDefined();
+    // промпт скопирован в новую папку, оригинал на месте
+    expect(s().prompts.filter((p) => p.folder === 'Root (копия)')).toHaveLength(1);
+    expect(s().prompts.filter((p) => p.folder === 'Root')).toHaveLength(1);
+    // id копии отличаются от оригинала
+    expect(copy!.id).not.toBe(rootId);
+  });
+});
+
+describe('toggleFolderPin / toggleFolderExpanded / updatePromptAppearance', () => {
+  it('toggleFolderPin переключает закрепление', () => {
+    s().createFolder('A');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    s().toggleFolderPin(a);
+    expect(s().folders.find((f) => f.id === a)!.isPinned).toBe(true);
+    s().toggleFolderPin(a);
+    expect(s().folders.find((f) => f.id === a)!.isPinned).toBe(false);
+  });
+
+  it('toggleFolderExpanded переключает раскрытость (дефолт true)', () => {
+    s().createFolder('A');
+    const a = s().folders.find((f) => f.name === 'A')!.id;
+    s().toggleFolderExpanded(a);
+    expect(s().folders.find((f) => f.id === a)!.isExpanded).toBe(false);
+  });
+
+  it('updatePromptAppearance обновляет внешние поля промпта', () => {
+    reset([prompt({ id: 'p1', folder: 'A' })], [folder({ id: 'f1', name: 'A' })]);
+    s().updatePromptAppearance('p1', {
+      icon: 'Zap',
+      color: '#123456',
+      background: '#000000',
+      isPinned: true,
+    });
+    const p = s().prompts[0];
+    expect(p.icon).toBe('Zap');
+    expect(p.color).toBe('#123456');
+    expect(p.background).toBe('#000000');
+    expect(p.isPinned).toBe(true);
   });
 });

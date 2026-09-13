@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
 import { folderNameById } from '../utils/folders';
-import { Pencil, FolderPlus, ArrowUp, ArrowDown, FilePlus, Trash2 } from 'lucide-react';
+import { Pencil, FolderPlus, ArrowUp, ArrowDown, FilePlus, Trash2, Copy, Pin, PinOff, FolderInput } from 'lucide-react';
 import { CLOSE_MENUS_EVENT } from '../hooks/useGlobalHotkeys';
 
 interface Props {
@@ -14,8 +14,17 @@ interface Props {
 }
 
 const FolderContextMenu = ({ folderId, x, y, onClose }: Props) => {
-  const { folders, moveFolderUp, moveFolderDown, createPrompt, selectPrompt } = usePromtovaStore();
-  const { openRenameFolder, openFolderModal, openDeleteFolder, pushToast } = useUIStore();
+  const {
+    folders,
+    moveFolderUp,
+    moveFolderDown,
+    createPrompt,
+    selectPrompt,
+    duplicateFolder,
+    toggleFolderPin,
+  } = usePromtovaStore();
+  const { openFolderEditor, openFolderModal, openDeleteFolder, openMoveDialog, pushToast } =
+    useUIStore();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -48,6 +57,7 @@ const FolderContextMenu = ({ folderId, x, y, onClose }: Props) => {
   }, [onClose]);
 
   const name = folderNameById(folders, folderId) ?? '';
+  const isPinned = folders.find((f) => f.id === folderId)?.isPinned ?? false;
 
   const run = (fn: () => void) => () => {
     fn();
@@ -55,10 +65,28 @@ const FolderContextMenu = ({ folderId, x, y, onClose }: Props) => {
   };
 
   const items = [
-    { icon: <Pencil size={13} />, label: 'Переименовать', onClick: run(() => openRenameFolder(folderId)) },
+    { icon: <Pencil size={13} />, label: 'Редактировать…', onClick: run(() => openFolderEditor(folderId)) },
     { icon: <FolderPlus size={13} />, label: 'Создать подпапку', onClick: run(() => openFolderModal(folderId)) },
     { icon: <ArrowUp size={13} />, label: 'Переместить вверх', onClick: run(() => moveFolderUp(folderId)) },
     { icon: <ArrowDown size={13} />, label: 'Переместить вниз', onClick: run(() => moveFolderDown(folderId)) },
+    {
+      icon: <FolderInput size={13} />,
+      label: 'Переместить в…',
+      onClick: run(() => openMoveDialog('folder', folderId)),
+    },
+    {
+      icon: <Copy size={13} />,
+      label: 'Дублировать',
+      onClick: run(() => {
+        duplicateFolder(folderId);
+        pushToast({ type: 'success', message: `Папка «${name}» скопирована` });
+      }),
+    },
+    {
+      icon: isPinned ? <PinOff size={13} /> : <Pin size={13} />,
+      label: isPinned ? 'Открепить' : 'Закрепить',
+      onClick: run(() => toggleFolderPin(folderId)),
+    },
     {
       icon: <FilePlus size={13} />,
       label: 'Создать промпт здесь',

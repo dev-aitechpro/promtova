@@ -26,6 +26,13 @@ export interface Prompt {
   createdAt: string;
   updatedAt: string;
   usageCount: number;
+
+  // Полная редакторская доступность (ЦЕЛЬ 2, §4.2 ТЗ). Опциональны — дефолты при импорте.
+  icon?: string; // имя иконки или svg-идентификатор
+  color?: string; // #RRGGBB
+  background?: string; // фон
+  isPinned?: boolean; // default false
+  order?: number; // сортировка внутри папки (для reorderPrompts)
 }
 
 /**
@@ -40,6 +47,13 @@ export interface Folder {
   icon?: string;
   color?: string;
   order: number;
+
+  // Полная редакторская доступность (ЦЕЛЬ 2, §4.2 ТЗ). Опциональны — дефолты при импорте.
+  iconColor?: string; // #RRGGBB, default '#FFFFFF'
+  background?: string; // #RRGGBB | 'transparent', default 'transparent'
+  isPinned?: boolean; // default false
+  isExpanded?: boolean; // default true
+  metadata?: Record<string, unknown>; // расширяемость
 }
 
 export interface Tag {

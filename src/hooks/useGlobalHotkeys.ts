@@ -23,6 +23,9 @@ const closeTopModal = () => {
   if (ui.renameFolderId) return ui.closeRenameFolder();
   if (ui.renamePromptId) return ui.closeRenamePrompt();
   if (ui.deleteFolderId) return ui.closeDeleteFolder();
+  // Единая форма папки и модалка перемещения (ЦЕЛЬ 2)
+  if (ui.folderEditorOpen) return ui.closeFolderEditor();
+  if (ui.moveDialogTarget) return ui.closeMoveDialog();
   if (ui.folderModalOpen) return ui.closeFolderModal();
   if (ui.tagModalOpen) return ui.closeTagModal();
   if (ui.exportOpen) return ui.closeExport();
