@@ -13,6 +13,9 @@ const DEV_SERVER_URL = 'http://localhost:5173';
 
 // Имя приложения влияет на каталог userData: %APPDATA%\Promtova
 app.setName('Promtova');
+// AUMID должен совпадать с appId в package.json build — иначе Windows может
+// показать на панели задач чужую/дефолтную иконку вместо нашей.
+app.setAppUserModelId('com.neurocode.promtova');
 
 /**
  * Единственный источник внешних подключений — шрифты Google.
@@ -75,6 +78,8 @@ const createWindow = async () => {
     height: 800,
     minWidth: 940,
     minHeight: 640,
+    // Иконка окна = иконка на панели задач и в Alt-Tab (в пакете лежит рядом с electron/)
+    icon: path.join(__dirname, '..', 'build', 'icon.ico'),
     title: 'Промтовая',
     autoHideMenuBar: true,
     backgroundColor: '#0B0D10',
