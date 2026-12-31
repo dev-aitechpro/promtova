@@ -272,6 +272,11 @@ interface PromtovaState {
   // «Склад полезностей»: проекты/ссылки/скиллы с их slash-командами
   addResource: (item: Omit<ResourceItem, 'id' | 'createdAt'>) => ResourceItem;
   deleteResource: (id: string) => void;
+  /** Полное редактирование карточки: название/ссылка/тип/описание/команды. */
+  updateResource: (
+    id: string,
+    patch: { name: string; url: string; kind: ResourceKind; description: string; commands: ResourceItem['commands'] },
+  ) => boolean;
   /** Редактирует команду ресурса (сама команда и/или описание — например, перевод). */
   updateResourceCommand: (
     resourceId: string,
@@ -482,6 +487,39 @@ export const usePromtovaStore = create<PromtovaState>()(
 
       deleteResource: (id) => {
         set((st) => ({ resources: st.resources.filter((r) => r.id !== id) }));
+      },
+
+      updateResource: (id, patch) => {
+        const name = patch.name.trim();
+        if (!name) return false;
+        const s = get();
+        if (!s.resources.some((r) => r.id === id)) return false;
+        // Команды нормализуем и дедуплицируем (пустое описание дополняем непустым)
+        const byCommand = new Map<string, { command: string; description: string }>();
+        for (const c of patch.commands) {
+          const command = normalizeResourceCommand(c.command);
+          if (!command) continue;
+          const key = command.toLowerCase();
+          const prev = byCommand.get(key);
+          if (!prev) byCommand.set(key, { command, description: c.description.trim() });
+          else if (!prev.description && c.description.trim()) prev.description = c.description.trim();
+        }
+        const kind = RESOURCE_KINDS.includes(patch.kind) ? patch.kind : 'link';
+        set((st) => ({
+          resources: st.resources.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  name,
+                  url: patch.url.trim(),
+                  kind,
+                  description: patch.description.trim(),
+                  commands: [...byCommand.values()],
+                }
+              : r,
+          ),
+        }));
+        return true;
       },
 
       updateResourceCommand: (resourceId, index, patch) => {

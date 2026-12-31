@@ -138,6 +138,48 @@ describe('addResource / deleteResource', () => {
     expect(s().resources.find((x) => x.id === r.id)?.commands).toEqual([]);
   });
 
+  it('updateResource полностью меняет карточку: имя, ссылку, тип, описание, команды', () => {
+    const r = s().addResource({
+      name: 'Старое имя',
+      url: 'https://old.example.com',
+      kind: 'link',
+      description: 'старое описание',
+      commands: [{ command: '/old', description: 'старая' }],
+    });
+    const ok = s().updateResource(r.id, {
+      name: 'Новое имя',
+      url: 'https://github.com/me/new',
+      kind: 'project',
+      description: 'новое описание',
+      commands: [
+        { command: 'run', description: 'запуск' },
+        { command: '/RUN', description: 'дубликат не должен пройти' },
+        { command: 'мусор без слэша ок', description: '' },
+      ],
+    });
+    expect(ok).toBe(true);
+    const updated = s().resources.find((x) => x.id === r.id)!;
+    expect(updated.name).toBe('Новое имя');
+    expect(updated.url).toBe('https://github.com/me/new');
+    expect(updated.kind).toBe('project');
+    expect(updated.description).toBe('новое описание');
+    // 'run' нормализована в '/run'; '/RUN' — дубликат по нижнему регистру, отброшен
+    expect(updated.commands).toEqual([{ command: '/run', description: 'запуск' }]);
+    // id и createdAt сохраняются
+    expect(updated.createdAt).toBe(r.createdAt);
+  });
+
+  it('updateResource отклоняет пустое имя и несуществующий id', () => {
+    const r = s().addResource({ name: 'R', url: '', kind: 'link', description: '', commands: [] });
+    expect(
+      s().updateResource(r.id, { name: '  ', url: '', kind: 'link', description: '', commands: [] }),
+    ).toBe(false);
+    expect(
+      s().updateResource('nope', { name: 'X', url: '', kind: 'link', description: '', commands: [] }),
+    ).toBe(false);
+    expect(s().resources[0].name).toBe('R');
+  });
+
   it('удаляет по id и не трогает остальные', () => {
     const a = s().addResource({ name: 'A', url: '', kind: 'link', description: '', commands: [] });
     const b = s().addResource({ name: 'B', url: '', kind: 'link', description: '', commands: [] });

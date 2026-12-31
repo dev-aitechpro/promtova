@@ -55,7 +55,7 @@ const domainOf = (url: string): string => {
 
 const LibraryModal = () => {
   const { libraryOpen, closeLibrary, pushToast } = useUIStore();
-  const { resources, addResource, deleteResource, updateResourceCommand, addResourceCommand, removeResourceCommand } =
+  const { resources, addResource, deleteResource, updateResource, updateResourceCommand, addResourceCommand, removeResourceCommand } =
     usePromtovaStore();
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | ResourceKind>('all');
@@ -80,6 +80,8 @@ const LibraryModal = () => {
   const [manualCmd, setManualCmd] = useState('');
   const [manualDesc, setManualDesc] = useState('');
   const [fetching, setFetching] = useState(false);
+  // null = создание новой карточки; id = редактирование существующей (все поля)
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -96,6 +98,7 @@ const LibraryModal = () => {
   }, [resources, query, kindFilter]);
 
   const resetForm = () => {
+    setEditingId(null);
     setName('');
     setUrl('');
     setKind('skill');
@@ -177,16 +180,45 @@ const LibraryModal = () => {
     setManualDesc('');
   };
 
+  /** Открывает форму редактирования существующей карточки (все поля + её команды в черновик). */
+  const openEdit = (r: (typeof resources)[number]) => {
+    setEditingId(r.id);
+    setName(r.name);
+    setUrl(r.url);
+    setKind(r.kind);
+    setDescription(r.description);
+    setDraftCommands(r.commands.map((c) => ({ ...c })));
+    setPasteText('');
+    setManualCmd('');
+    setManualDesc('');
+    setShowForm(true);
+  };
+
   const save = () => {
     if (!name.trim()) return;
-    addResource({
-      name: name.trim(),
-      url: url.trim(),
-      kind,
-      description: description.trim(),
-      commands: draftCommands,
-    });
-    pushToast({ type: 'success', message: `«${name.trim()}» добавлен на Склад` });
+    if (editingId) {
+      const ok = updateResource(editingId, {
+        name: name.trim(),
+        url: url.trim(),
+        kind,
+        description: description.trim(),
+        commands: draftCommands,
+      });
+      if (!ok) {
+        pushToast({ type: 'error', message: 'Не удалось сохранить: нужно название' });
+        return;
+      }
+      pushToast({ type: 'success', message: `«${name.trim()}» обновлён` });
+    } else {
+      addResource({
+        name: name.trim(),
+        url: url.trim(),
+        kind,
+        description: description.trim(),
+        commands: draftCommands,
+      });
+      pushToast({ type: 'success', message: `«${name.trim()}» добавлен на Склад` });
+    }
     resetForm();
     setShowForm(false);
   };
@@ -339,6 +371,15 @@ const LibraryModal = () => {
                       >
                         {r.commands.length > 0 ? `${r.commands.length} ком.` : 'Команды'}
                         {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                      </button>
+                      <button
+                        onClick={() => openEdit(r)}
+                        className="btn-press shrink-0 rounded p-1 transition-colors"
+                        style={{ color: 'var(--text-secondary)' }}
+                        title="Редактировать название, ссылку, тип, описание и команды"
+                        aria-label={`Редактировать карточку ${r.name}`}
+                      >
+                        <Pencil size={13} />
                       </button>
                       <button
                         onClick={() => {
@@ -545,6 +586,11 @@ const LibraryModal = () => {
         </div>
       ) : (
         <div className="space-y-3">
+          {editingId && (
+            <p className="text-[11.5px] font-medium" style={{ color: 'var(--accent-primary)' }}>
+              Редактирование карточки — название, ссылка, тип, описание и команды доступны для изменения.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls} style={{ color: 'var(--text-secondary)' }} htmlFor="res-name">Название *</label>
@@ -644,7 +690,7 @@ const LibraryModal = () => {
 
           <div className="flex items-center gap-2 pt-1">
             <Button variant="primary" size="md" onClick={save} disabled={!name.trim()}>
-              <Package size={13} /> Сохранить на Склад
+              <Package size={13} /> {editingId ? 'Сохранить изменения' : 'Сохранить на Склад'}
             </Button>
             <Button variant="ghost" size="md" onClick={() => { setShowForm(false); resetForm(); }}>
               Отмена
