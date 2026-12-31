@@ -116,7 +116,7 @@ const SettingsModal = () => {
             <SettingRow
               icon={<Save size={13} />}
               title="Автосохранение"
-              desc={autosave ? 'Изменения сохраняются через 500 мс' : 'Только вручную: ⌘S или кнопка «Сохранить»'}
+              desc={autosave ? 'Изменения сохраняются через 500 мс' : 'Только вручную: Ctrl+S или кнопка «Сохранить»'}
               control={<Toggle checked={autosave} onChange={setAutosave} />}
             />
             <SettingRow

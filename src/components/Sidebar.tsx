@@ -3,6 +3,7 @@ import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import FolderContextMenu from './FolderContextMenu';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
+import { useShallow } from 'zustand/react/shallow';
 import { cn } from '../utils/cn';
 import { readFileAsText } from '../utils/promtova';
 import { parseImportFile } from '../utils/importExport';
@@ -35,9 +36,38 @@ const Sidebar = () => {
     moveFolderDown,
     moveFolder,
     toggleTagFilter,
-  } = usePromtovaStore();
+  } = usePromtovaStore(
+    useShallow((s) => ({
+      folders: s.folders,
+      prompts: s.prompts,
+      resources: s.resources,
+      selectedFolderId: s.selectedFolderId,
+      searchQuery: s.searchQuery,
+      tags: s.tags,
+      activeTagFilters: s.activeTagFilters,
+      selectFolder: s.selectFolder,
+      setSearchQuery: s.setSearchQuery,
+      selectPrompt: s.selectPrompt,
+      moveFolderUp: s.moveFolderUp,
+      moveFolderDown: s.moveFolderDown,
+      moveFolder: s.moveFolder,
+      toggleTagFilter: s.toggleTagFilter,
+    })),
+  );
   const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, openLibrary, pushToast } =
-    useUIStore();
+    useUIStore(
+      useShallow((s) => ({
+        openSettings: s.openSettings,
+        openExport: s.openExport,
+        openFolderModal: s.openFolderModal,
+        openShortcuts: s.openShortcuts,
+        openTagModal: s.openTagModal,
+        openDeleteFolder: s.openDeleteFolder,
+        openMerge: s.openMerge,
+        openLibrary: s.openLibrary,
+        pushToast: s.pushToast,
+      })),
+    );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -370,7 +400,7 @@ const Sidebar = () => {
             className="rounded px-1.5 py-0.5 font-mono text-[9px]"
             style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}
           >
-            ⌘K
+            Ctrl+K
           </kbd>
         </div>
       </div>

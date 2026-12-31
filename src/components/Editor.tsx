@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
+import { useShallow } from 'zustand/react/shallow';
 import { substituteVariables, extractVariables, renderMarkdown, formatRelative, countWords, countChars, getPromptText, adaptVariableValue } from '../utils/promtova';
 import { copyToClipboard, promptTextForCopy } from '../utils/copy';
 import { folderNameById, folderPath } from '../utils/folders';
@@ -10,9 +11,10 @@ import { Tag as TagIcon, Plus, Star, Eye, Pencil, Save, Copy, CopyPlus, Trash2, 
 
 // =============== Editor ===============
 const Editor = () => {
+  // Селекторы вместо подписки на весь стор: поиск/тосты/модалки больше не
+  // перерисовывают редактор (а значит, не пересчитывают markdown-превью).
+  const prompt = usePromtovaStore((s) => s.prompts.find((p) => p.id === s.selectedPromptId) ?? null);
   const {
-    selectedPromptId,
-    prompts,
     folders,
     tags,
     editorMode,
@@ -39,19 +41,55 @@ const Editor = () => {
     saveVersion,
     restoreVersion,
     deleteVersion,
-  } = usePromtovaStore();
-  const { pushToast } = useUIStore();
+  } = usePromtovaStore(
+    useShallow((s) => ({
+      folders: s.folders,
+      tags: s.tags,
+      editorMode: s.editorMode,
+      setEditorMode: s.setEditorMode,
+      updatePrompt: s.updatePrompt,
+      markSaved: s.markSaved,
+      setDirty: s.setDirty,
+      duplicatePrompt: s.duplicatePrompt,
+      deletePrompt: s.deletePrompt,
+      toggleStar: s.toggleStar,
+      incrementUsage: s.incrementUsage,
+      setVar: s.setVar,
+      pruneVars: s.pruneVars,
+      adaptVars: s.adaptVars,
+      clearVars: s.clearVars,
+      movePromptToFolder: s.movePromptToFolder,
+      autosave: s.autosave,
+      editorFontSize: s.editorFontSize,
+      addTagToPrompt: s.addTagToPrompt,
+      removeTagFromPrompt: s.removeTagFromPrompt,
+      isDirty: s.isDirty,
+      lastSavedAt: s.lastSavedAt,
+      versions: s.versions,
+      saveVersion: s.saveVersion,
+      restoreVersion: s.restoreVersion,
+      deleteVersion: s.deleteVersion,
+    })),
+  );
+  const pushToast = useUIStore((s) => s.pushToast);
   const [tagInput, setTagInput] = useState('');
   const [tagFocused, setTagFocused] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
-
-  const prompt = prompts.find((p) => p.id === selectedPromptId);
   const promptVersions = useMemo(
     () =>
       (prompt ? versions.filter((v) => v.promptId === prompt.id) : []).sort(
         (a, b) => b.version - a.version,
       ),
     [versions, prompt],
+  );
+
+  // Полный текст, переменные и превью — мемоизированы и ДО условного return ниже
+  // (хуки нельзя ставить после раннего возврата).
+  const fullText = useMemo(() => (prompt ? getPromptText(prompt) : ''), [prompt]);
+  const vars = useMemo(() => extractVariables(fullText), [fullText]);
+  const previewHtml = useMemo(
+    () => renderMarkdown(substituteVariables(fullText, prompt?.vars ?? {})),
+    [fullText, prompt],
   );
 
   const availableTags = useMemo(() => tags.filter((t) => !prompt?.tags.includes(t.name)), [tags, prompt?.tags]);
@@ -74,7 +112,7 @@ const Editor = () => {
     };
   }, [autosave, isDirty, prompt, markSaved]);
 
-  // ⌘S / ⌘C / ⌘⇧C / ⌘N / F2 обрабатываются глобально (см. useGlobalHotkeys, §8.1)
+  // Ctrl+S / Ctrl+C / Ctrl+Shift+C / Ctrl+N / F2 обрабатываются глобально (см. useGlobalHotkeys, §8.1)
 
   if (!prompt) {
     return (
@@ -142,8 +180,7 @@ const Editor = () => {
   }
 
   const isTemplate = prompt.useTemplate === true;
-  // переменные считаются по объединённому тексту промпта (§4.2)
-  const vars = extractVariables(getPromptText(prompt));
+  // vars/fullText/previewHtml computed above (hooks before early return)
 
   const handleContentChange = (newContent: string) => {
     updatePrompt(prompt.id, { content: newContent });
@@ -211,9 +248,7 @@ const Editor = () => {
     }
   };
 
-  // Превью считается по объединённому тексту промпта (§4.1)
-  const fullText = getPromptText(prompt);
-  const previewHtml = renderMarkdown(substituteVariables(fullText, prompt.vars));
+  // previewHtml computed above (memoized, §4.1)
   const previewEl = (extraClass = '') => (
     <div
       className={`md-body min-w-0 max-w-full ${extraClass}`}
@@ -374,10 +409,10 @@ const Editor = () => {
           <Button variant="secondary" size="sm" onClick={handleSave}>
             <Save size={13} /> Сохранить
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => handleCopy(true)} title="⌘⇧C — подставить значения переменных">
+          <Button variant="secondary" size="sm" onClick={() => handleCopy(true)} title="Ctrl+Shift+C — подставить значения переменных">
             <Zap size={13} /> С данными
           </Button>
-          <Button variant="primary" size="sm" onClick={() => handleCopy(false)} title="⌘C — скопировать как есть">
+          <Button variant="primary" size="sm" onClick={() => handleCopy(false)} title="Ctrl+C — скопировать как есть">
             <Copy size={13} /> Копировать
           </Button>
           <IconButton title="Удалить" onClick={handleDelete}>
@@ -597,7 +632,7 @@ const Editor = () => {
               variant="primary"
               size="sm"
               onClick={() => handleCopy(true)}
-              title="Скопировать промт с подставленными значениями переменных (⌘⇧C)"
+              title="Скопировать промт с подставленными значениями переменных (Ctrl+Shift+C)"
             >
               <ClipboardPaste size={12} /> Копировать с данными
             </Button>
@@ -605,7 +640,7 @@ const Editor = () => {
               variant="secondary"
               size="sm"
               onClick={() => handleCopy(false)}
-              title="Скопировать чистый шаблон: переменные останутся как {{имя}} (⌘C)"
+              title="Скопировать чистый шаблон: переменные останутся как {{имя}} (Ctrl+C)"
             >
               <ClipboardCopy size={12} /> Копировать шаблон
             </Button>

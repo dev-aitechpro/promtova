@@ -65,14 +65,14 @@ export const useGlobalHotkeys = () => {
       // блокируется набор текста, выделение, курсор (особенно в Electron)
       if (inField) return;
 
-      // ⌘K / ⌘F — фокус на поиске
+      // Ctrl+K / Ctrl+F — фокус на поиске
       if (key === 'k' || key === 'f') {
         e.preventDefault();
         focusSearch();
         return;
       }
 
-      // ⌘N — новый промпт
+      // Ctrl+N — новый промпт
       if (key === 'n') {
         e.preventDefault();
         const s = usePromtovaStore.getState();
@@ -86,7 +86,7 @@ export const useGlobalHotkeys = () => {
         return;
       }
 
-      // ⌘S — сохранить
+      // Ctrl+S — сохранить
       if (key === 's') {
         e.preventDefault();
         usePromtovaStore.getState().markSaved();
@@ -94,7 +94,7 @@ export const useGlobalHotkeys = () => {
         return;
       }
 
-      // ⌘C / ⌘⇧C — копировать без/с подстановкой переменных (§7.2)
+      // Ctrl+C / Ctrl+Shift+C — копировать без/с подстановкой переменных (§7.2)
       if (key === 'c') {
         e.preventDefault();
         const s = usePromtovaStore.getState();

@@ -1,8 +1,10 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, memo } from 'react';
 import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
-import { extractVariables, fuzzyMatch, formatRelative, getPromptText } from '../utils/promtova';
+import { useShallow } from 'zustand/react/shallow';
+import { extractVariables, formatRelative, getPromptText } from '../utils/promtova';
+import { buildSearchIndex, searchPrompts } from '../utils/promptSearch';
 import { folderNameById, folderPath } from '../utils/folders';
 import { PromptTitle } from './ui/PromptTitle';
 import type { Prompt } from '../shared/types';
@@ -11,6 +13,8 @@ import { copyToClipboard } from '../utils/copy';
 
 // =============== Prompt List ===============
 const PromptList = () => {
+  // Селектор вместо подписки на весь стор: список не перерисовывается от
+  // изменений редактора/настроек, которые его не касаются.
   const {
     prompts,
     folders,
@@ -20,11 +24,18 @@ const PromptList = () => {
     activeTagFilters,
     sortBy,
     setSortBy,
-    selectPrompt,
-    toggleStar,
-    deletePrompt,
-  } = usePromtovaStore();
-  const { pushToast, openRenamePrompt } = useUIStore();
+  } = usePromtovaStore(
+    useShallow((s) => ({
+      prompts: s.prompts,
+      folders: s.folders,
+      selectedPromptId: s.selectedPromptId,
+      selectedFolderId: s.selectedFolderId,
+      searchQuery: s.searchQuery,
+      activeTagFilters: s.activeTagFilters,
+      sortBy: s.sortBy,
+      setSortBy: s.setSortBy,
+    })),
+  );
   const [sortOpen, setSortOpen] = useState(false);
   const sortWrapRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +55,20 @@ const PromptList = () => {
     };
   }, [sortOpen]);
 
+  // Поисковый индекс пересобирается только при изменении промтов, не на каждый ввод.
+  const searchIndex = useMemo(() => buildSearchIndex(prompts), [prompts]);
+
   const filtered = useMemo(() => {
+    // Поиск — глобальный по всей базе (папка не ограничивает): ключевые слова
+    // из содержания находятся независимо от выбранной папки. Теги-фильтры
+    // при этом продолжают действовать.
+    if (searchQuery.trim()) {
+      let res = searchPrompts(searchIndex, searchQuery).map((r) => r.prompt);
+      if (activeTagFilters.length > 0) {
+        res = res.filter((p) => activeTagFilters.every((t) => p.tags.includes(t)));
+      }
+      return res;
+    }
     let res = prompts;
     if (selectedFolderId === 'starred') res = res.filter((p) => p.starred);
     else if (selectedFolderId !== 'all') {
@@ -54,15 +78,6 @@ const PromptList = () => {
     if (activeTagFilters.length > 0) {
       res = res.filter((p) => activeTagFilters.every((t) => p.tags.includes(t)));
     }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      res = res.filter(
-        (p) =>
-          fuzzyMatch(p.title, q) ||
-          fuzzyMatch(getPromptText(p), q) || // поиск по объединённому тексту (§4.1)
-          p.tags.some((t) => fuzzyMatch(t, q)),
-      );
-    }
     res = [...res].sort((a, b) => {
       if (sortBy === 'title') return a.title.localeCompare(b.title);
       if (sortBy === 'created') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
@@ -70,10 +85,11 @@ const PromptList = () => {
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
     return res;
-  }, [prompts, folders, selectedFolderId, activeTagFilters, searchQuery, sortBy]);
+  }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, searchQuery, sortBy]);
 
-  const folderTitle =
-    selectedFolderId === 'all'
+  const folderTitle = searchQuery.trim()
+    ? 'Поиск по всей базе'
+    : selectedFolderId === 'all'
       ? 'Все промпты'
       : selectedFolderId === 'starred'
         ? 'Избранное'
@@ -201,7 +217,7 @@ const PromptList = () => {
                       ? 'Development'
                       : folderNameById(s.folders, s.selectedFolderId) ?? 'Development';
                   const id = s.createPrompt(target);
-                  selectPrompt(id);
+                  s.selectPrompt(id);
                 }}
               >
                 <Plus size={13} /> Создать промпт
@@ -211,21 +227,7 @@ const PromptList = () => {
         ) : (
           <div className="flex flex-col gap-1.5">
             {filtered.map((p, i) => (
-              <PromptCard
-                key={p.id}
-                prompt={p}
-                index={i}
-                active={selectedPromptId === p.id}
-                onClick={() => selectPrompt(p.id)}
-                onStar={() => toggleStar(p.id)}
-                onRename={() => openRenamePrompt(p.id)}
-                onDelete={() => {
-                  if (confirm(`Удалить "${p.title}"?`)) {
-                    deletePrompt(p.id);
-                    pushToast({ type: 'warning', message: 'Промпт удалён' });
-                  }
-                }}
-              />
+              <PromptCard key={p.id} prompt={p} index={i} active={selectedPromptId === p.id} />
             ))}
           </div>
         )}
@@ -249,27 +251,14 @@ const PromptList = () => {
   );
 };
 
-const PromptCard = ({
-  prompt,
-  active,
-  index = 0,
-  onClick,
-  onStar,
-  onDelete,
-  onRename,
-}: {
-  prompt: Prompt;
-  active: boolean;
-  index?: number;
-  onClick: () => void;
-  onStar: () => void;
-  onDelete: () => void;
-  onRename: () => void;
-}) => {
-  const vars = useMemo(() => extractVariables(getPromptText(prompt)), [prompt]);
-  return (
-    <div
-      onClick={onClick}
+// memo: карточки перерисовываются только когда изменился их промпт или активность.
+// Действия берём из getState() внутри, чтобы не тащить нестабильные колбэки сверху.
+const PromptCard = memo(
+  ({ prompt, active, index = 0 }: { prompt: Prompt; active: boolean; index?: number }) => {
+    const vars = useMemo(() => extractVariables(getPromptText(prompt)), [prompt]);
+    return (
+      <div
+        onClick={() => usePromtovaStore.getState().selectPrompt(prompt.id)}
       className="prompt-card animate-card-in group relative cursor-pointer rounded-xl border p-3"
       style={{
         background: active
@@ -307,7 +296,7 @@ const PromptCard = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onStar();
+              usePromtovaStore.getState().toggleStar(prompt.id);
             }}
             className="rounded p-1"
             style={{ color: prompt.starred ? 'var(--accent-primary)' : 'var(--text-muted)' }}
@@ -319,7 +308,7 @@ const PromptCard = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onRename();
+              useUIStore.getState().openRenamePrompt(prompt.id);
             }}
             className="rounded p-1"
             style={{ color: 'var(--text-muted)' }}
@@ -344,7 +333,10 @@ const PromptCard = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onDelete();
+              if (confirm(`Удалить "${prompt.title}"?`)) {
+                usePromtovaStore.getState().deletePrompt(prompt.id);
+                useUIStore.getState().pushToast({ type: 'warning', message: 'Промпт удалён' });
+              }
             }}
             className="rounded p-1"
             style={{ color: 'var(--text-muted)' }}
@@ -407,7 +399,8 @@ const PromptCard = ({
         </span>
       </div>
     </div>
-  );
-};
+    );
+  },
+);
 
 export default PromptList;

@@ -94,7 +94,7 @@ describe('App (smoke)', () => {
 });
 
 describe('горячие клавиши (§8.1)', () => {
-  it('⌘N создаёт новый промпт', () => {
+  it('Ctrl+N создаёт новый промпт', () => {
     resetStores();
     render(<App />);
     const before = usePromtovaStore.getState().prompts.length;
@@ -102,7 +102,7 @@ describe('горячие клавиши (§8.1)', () => {
     expect(usePromtovaStore.getState().prompts.length).toBe(before + 1);
   });
 
-  it('⌘K не создаёт промпт (только фокус поиска)', () => {
+  it('Ctrl+K не создаёт промпт (только фокус поиска)', () => {
     resetStores();
     render(<App />);
     const before = usePromtovaStore.getState().prompts.length;

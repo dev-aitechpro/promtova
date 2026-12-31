@@ -3,7 +3,8 @@ import { X, AlertCircle, CheckCircle2, Info, AlertTriangle } from 'lucide-react'
 
 // =============== Toast ===============
 const ToastStack = () => {
-  const { toasts, dismissToast } = useUIStore();
+  const toasts = useUIStore((s) => s.toasts);
+  const dismissToast = useUIStore((s) => s.dismissToast);
   return (
     <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col gap-2">
       {toasts.map((t) => (
