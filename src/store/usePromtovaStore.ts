@@ -34,6 +34,7 @@ import {
   snapshotsEqual,
 } from '../utils/promptVersions';
 import { normalizeResourceCommand } from '../utils/resourceCommands';
+import { isNewYearSeason } from '../utils/seasonal';
 
 /**
  * Промпты, уже получившие авто-снапшот версии в текущей «сессии правок»
@@ -1312,6 +1313,12 @@ interface ThemeState {
   setTheme: (id: string) => void;
   addCustomTheme: (theme: CustomTheme) => void;
   removeCustomTheme: (id: string) => void;
+  /** Новогодний оверлей (снег/гирлянда поверх темы). По умолчанию включён в сезон. */
+  nyfxEnabled: boolean;
+  /** Предложение отката после 12 янв 2027 отклонено пользователем. */
+  nyOfferDismissed: boolean;
+  setNyFx: (enabled: boolean) => void;
+  dismissNyOffer: () => void;
 }
 
 const presetThemes = {
@@ -1571,6 +1578,10 @@ export const useThemeStore = create<ThemeState>()(
     (set) => ({
       currentTheme: 'dark',
       customThemes: [],
+      nyfxEnabled: isNewYearSeason(),
+      nyOfferDismissed: false,
+      setNyFx: (enabled) => set({ nyfxEnabled: enabled }),
+      dismissNyOffer: () => set({ nyOfferDismissed: true }),
       setTheme: (id) => set({ currentTheme: id }),
       addCustomTheme: (theme) => set((s) => ({ customThemes: [...s.customThemes, theme] })),
       removeCustomTheme: (id) =>

@@ -473,6 +473,29 @@ select:focus-visible,
   .glass-chrome { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
+/* ============= Новогоднее оформление (оверлей, откат тумблером) ============= */
+@keyframes nyTwinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.ny-bulb {
+  border-radius: 999px;
+  box-shadow: 0 0 8px currentColor, 0 0 18px currentColor;
+  animation: nyTwinkle 1.7s ease-in-out infinite;
+}
+/* Морозные кромки по краям окна — только пока включён сезонный слой */
+body.ny-mode #root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 130px color-mix(in srgb, var(--status-info) 16%, transparent);
+}
+body.ny-mode {
+  --glass-border: color-mix(in srgb, var(--status-info) 22%, var(--text-primary) 8%, transparent);
+}
+
 /* Адаптивный заголовок промта: safe-zone, не прилипаем к краям и не расползаемся (§3.5 ТЗ) */
 .prompt-title {
   padding-inline: 8px;

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import FolderContextMenu from './FolderContextMenu';
-import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
+import { usePromtovaStore, useUIStore, useThemeStore } from '../store/usePromtovaStore';
 import { useShallow } from 'zustand/react/shallow';
 import { cn } from '../utils/cn';
 import { readFileAsText } from '../utils/promtova';
@@ -14,7 +14,7 @@ import { fetchCommunityCatalog } from '../utils/communityCatalog';
 import type { Folder } from '../shared/types';
 import {
   Plus, Search, Star, Settings, Download, Upload, FileText, X, Sparkles, Hash,
-  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload, Package,
+  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload, Package, Snowflake,
 } from 'lucide-react';
 import { openExternal } from '../utils/openExternal';
 import { getAppVersion } from '../utils/appVersion';
@@ -68,6 +68,8 @@ const Sidebar = () => {
         pushToast: s.pushToast,
       })),
     );
+  const nyfxEnabled = useThemeStore((s) => s.nyfxEnabled);
+  const setNyFx = useThemeStore((s) => s.setNyFx);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -521,6 +523,19 @@ const Sidebar = () => {
         className="flex items-center justify-between border-t px-2 py-2"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
+        <IconButton
+          title={nyfxEnabled ? 'Выключить новогоднее оформление' : 'Включить новогоднее оформление'}
+          active={nyfxEnabled}
+          onClick={() => {
+            setNyFx(!nyfxEnabled);
+            pushToast({
+              type: 'info',
+              message: nyfxEnabled ? 'Новогоднее оформление выключено' : 'Новогоднее оформление включено',
+            });
+          }}
+        >
+          <Snowflake size={15} />
+        </IconButton>
         <IconButton title="Настройки" onClick={openSettings}><Settings size={15} /></IconButton>
         <IconButton title="Импорт" onClick={handleImportClick}><Upload size={15} /></IconButton>
         <IconButton title="Обновить базу промтов" onClick={handleUpdateCatalog}><CloudDownload size={15} /></IconButton>

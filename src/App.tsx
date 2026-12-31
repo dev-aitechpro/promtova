@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { Sparkles } from 'lucide-react';
 import { usePromtovaStore, useThemeStore, applyTheme } from './store/usePromtovaStore';
 import { useGlobalHotkeys } from './hooks/useGlobalHotkeys';
@@ -21,6 +22,7 @@ import ConfirmDeleteFolderModal from './components/modals/ConfirmDeleteFolderMod
 import TagModal from './components/modals/TagModal';
 import MergeModal from './components/modals/MergeModal';
 import LibraryModal from './components/modals/LibraryModal';
+import { SeasonalFx, NyRollbackBanner } from './components/SeasonalFx';
 
 /** Загрузочный экран на время чтения файла данных (§2.4). */
 const Splash = () => (
@@ -42,7 +44,13 @@ const Splash = () => (
 );
 
 export default function App() {
-  const { currentTheme, customThemes } = useThemeStore();
+  const { currentTheme, customThemes, nyfxEnabled } = useThemeStore(
+    useShallow((s) => ({
+      currentTheme: s.currentTheme,
+      customThemes: s.customThemes,
+      nyfxEnabled: s.nyfxEnabled,
+    })),
+  );
   const { selectPrompt, selectedPromptId } = usePromtovaStore();
   const hydrated = useStoresHydrated();
 
@@ -53,6 +61,12 @@ export default function App() {
   useEffect(() => {
     applyTheme(currentTheme, customThemes);
   }, [currentTheme, customThemes]);
+
+  // Новогодний оверлей: класс на body включает морозные кромки (см. index.css)
+  useEffect(() => {
+    document.body.classList.toggle('ny-mode', nyfxEnabled);
+    return () => document.body.classList.remove('ny-mode');
+  }, [nyfxEnabled]);
 
   // Auto-select first prompt on load
   useEffect(() => {
@@ -85,6 +99,8 @@ export default function App() {
 
       <ToastStack />
       <UpdateBanner />
+      {nyfxEnabled && <SeasonalFx />}
+      <NyRollbackBanner />
     </div>
   );
 }
