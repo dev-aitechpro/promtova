@@ -113,14 +113,25 @@ export const githubReadmeCandidates = (url: string): string[] => {
   return branches.map((b) => `https://raw.githubusercontent.com/${owner}/${repo}/${b}/README.md`);
 };
 
-/** Скачивает README репозитория по очереди в кандидатах; бросает, если ни один не ответил. */
+/**
+ * Скачивает README репозитория по очереди в кандидатах; бросает, если ни один не ответил.
+ * В Electron ходит через main-процесс (CSP connect-src 'self' блокирует renderer-fetch),
+ * в вебе — обычным fetch.
+ */
 export const fetchGithubReadme = async (
   url: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<string> => {
   const candidates = githubReadmeCandidates(url);
   if (!candidates.length) throw new Error('Не похоже на ссылку GitHub-репозитория');
+  const bridge =
+    typeof window !== 'undefined' ? window.promtova?.github?.fetchReadme : undefined;
   for (const candidate of candidates) {
+    if (bridge) {
+      const res = await bridge(candidate);
+      if (res.ok) return res.text;
+      continue;
+    }
     const res = await fetchFn(candidate);
     if (res.ok) return await res.text();
   }

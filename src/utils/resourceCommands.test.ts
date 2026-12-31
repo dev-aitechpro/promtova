@@ -89,6 +89,24 @@ describe('githubReadmeCandidates / fetchGithubReadme', () => {
     expect(githubReadmeCandidates('https://example.com/not-github')).toEqual([]);
   });
 
+  it('fetchGithubReadme в Electron идёт через мост, а не fetch', async () => {
+    const bridge = {
+      fetchReadme: async (u: string) =>
+        u.includes('/master/') ? { ok: true as const, text: 'BRIDGED' } : { ok: false as const, error: '404' },
+    };
+    const w = window as unknown as { promtova?: unknown };
+    const prev = w.promtova;
+    w.promtova = { github: bridge };
+    const fetchFn = (async () => {
+      throw new Error('fetch не должен вызываться при живом мосте');
+    }) as unknown as typeof fetch;
+    try {
+      await expect(fetchGithubReadme('https://github.com/o/r', fetchFn)).resolves.toBe('BRIDGED');
+    } finally {
+      w.promtova = prev;
+    }
+  });
+
   it('fetchGithubReadme пробует ветки по очереди', async () => {
     const calls: string[] = [];
     const fakeFetch = (async (input: unknown) => {

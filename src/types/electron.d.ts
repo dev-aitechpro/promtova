@@ -72,6 +72,15 @@ export interface NativeClipboardApi {
   writeText(text: string): Promise<boolean>;
 }
 
+export type GithubReadmeResult =
+  | { ok: true; text: string }
+  | { ok: false; error: string };
+
+export interface NativeGithubApi {
+  /** Скачивает README (только raw.githubusercontent.com, путь вида owner/repo/branch/README.md) через main — в обход CSP. */
+  fetchReadme(url: string): Promise<GithubReadmeResult>;
+}
+
 export interface PromtovaApi {
   stores: NativeStoresApi;
   file: NativeFileApi;
@@ -79,6 +88,8 @@ export interface PromtovaApi {
   app: NativeAppApi;
   /** Optional: отсутствует в старых preload и веб-режиме. */
   clipboard?: NativeClipboardApi;
+  /** Optional: отсутствует в старых preload и веб-режиме. */
+  github?: NativeGithubApi;
 }
 
 declare global {

@@ -41,6 +41,22 @@ const buildInfo = () => ({
   dataPath: path.join(app.getPath('userData'), 'stores.json'),
 });
 
+/** GET текста через net модуля (main не ограничен CSP renderer'а). */
+const fetchText = (url) =>
+  new Promise((resolve, reject) => {
+    const request = net.request(url);
+    request.on('response', (response) => {
+      let body = '';
+      response.on('data', (chunk) => (body += chunk.toString()));
+      response.on('end', () => {
+        if (response.statusCode >= 200 && response.statusCode < 300) resolve(body);
+        else reject(new Error(`HTTP ${response.statusCode}`));
+      });
+    });
+    request.on('error', reject);
+    request.end();
+  });
+
 const loadApp = async (win) => {
   if (!app.isPackaged) {
     try {
@@ -131,19 +147,25 @@ app.whenReady().then(async () => {
     const url =
       'https://raw.githubusercontent.com/dev-aitechpro/promtova/main/community-prompts.json';
     try {
-      const text = await new Promise((resolve, reject) => {
-        const request = net.request(url);
-        request.on('response', (response) => {
-          let body = '';
-          response.on('data', (chunk) => (body += chunk.toString()));
-          response.on('end', () => {
-            if (response.statusCode >= 200 && response.statusCode < 300) resolve(body);
-            else reject(new Error(`HTTP ${response.statusCode}`));
-          });
-        });
-        request.on('error', reject);
-        request.end();
-      });
+      const text = await fetchText(url);
+      return { ok: true, text };
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || String(error) };
+    }
+  });
+
+  // README репозитория для «Склада полезностей» — та же причина (CSP):
+  // renderer-fetch на raw.githubusercontent.com в Electron заблокирован.
+  // Allowlist жёсткий: только raw.githubusercontent.com/<owner>/<repo>/<branch>/README.md
+  ipcMain.handle('github:fetchReadme', async (_event, url) => {
+    try {
+      const u = new URL(String(url));
+      const allowed =
+        u.protocol === 'https:' &&
+        u.hostname === 'raw.githubusercontent.com' &&
+        /^\/[^/]+\/[^/]+\/[^/]+\/README\.md$/i.test(u.pathname);
+      if (!allowed) return { ok: false, error: 'Недопустимый URL README' };
+      const text = await fetchText(u.toString());
       return { ok: true, text };
     } catch (error) {
       return { ok: false, error: (error && error.message) || String(error) };

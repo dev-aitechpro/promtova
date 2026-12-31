@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld('promtova', {
     writeText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   },
 
+  github: {
+    fetchReadme: (url) => ipcRenderer.invoke('github:fetchReadme', url),
+  },
+
   app: {
     isElectron: true,
     dataPath: info.dataPath || null,
