@@ -1,0 +1,37 @@
+name: Release
+
+# Релиз собирается по тегу вида v2.0.3: GitHub Actions на windows-latest
+# собирает NSIS-установщик и публикует его вместе с latest.yml в GitHub Release.
+# Именно оттуда electron-updater в установленных копиях узнаёт об обновлении.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Build installer and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --publish always
