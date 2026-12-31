@@ -6,20 +6,42 @@ import type {
   Folder,
   Prompt,
   PromptId,
+  PromptVersion,
+  ResourceItem,
+  ResourceKind,
   SortKey,
   Tag,
 } from '../shared/types';
 import { seedFolders, seedPrompts } from './seedData';
 import { nativeStorage } from '../storage/nativeStorage';
-import { extractVariables, getPromptText, newId } from '../utils/promtova';
+import { adaptVariableValue, extractVariables, getPromptText, newId } from '../utils/promtova';
 import { getDescendantIds, getSiblings, normalizeFolders } from '../utils/folders';
 import {
   applyMerge,
+  conflictKey,
   normalizeFolder,
   normalizePrompt,
+  normalizePromptVersion,
   type MergeConflict,
   type ParsedImport,
 } from '../utils/importExport';
+import {
+  capPromptVersions,
+  createPromptVersion,
+  nextVersionNumber,
+  restorePromptFromSnapshot,
+  snapshotPrompt,
+  snapshotsEqual,
+} from '../utils/promptVersions';
+import { normalizeResourceCommand } from '../utils/resourceCommands';
+
+/**
+ * Промпты, уже получившие авто-снапшот версии в текущей «сессии правок»
+ * (сессия сбрасывается при смене выбранного промпта). Без этого каждое
+ * нажатие клавиши в редакторе плодило бы отдельную версию (идея из PR #1
+ * форка dzemitryagent: один pre-change снапшот на сессию редактирования).
+ */
+const versionedInSession = new Set<PromptId>();
 
 export type { CustomTheme };
 
@@ -35,6 +57,98 @@ const recomputeTags = (prompts: Prompt[]): Tag[] => {
 
 const makePreview = (text: string) =>
   text.replace(/[#*`>_\-[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+
+// ============= «Склад полезностей»: сиды и нормализация =============
+const RESOURCE_KINDS: ResourceKind[] = ['link', 'skill', 'plugin', 'extension', 'project'];
+
+/** Стартовый набор «Склада» — из каталога UX_UI_СКИЛЛЫ_И_ССЫЛКИ.md пользователя. */
+export const seedResources: ResourceItem[] = [
+  {
+    id: 'seed-res-impeccable',
+    name: 'Impeccable',
+    url: 'https://impeccable.style/',
+    kind: 'skill',
+    description: 'Аудит и доработка интерфейса для ИИ-агентов: 61 правило проверки, CLI и команды-скиллы.',
+    commands: [
+      { command: '/init', description: 'Собрать контекст продукта (PRODUCT.md / DESIGN.md)' },
+      { command: '/audit', description: 'Аудит UX, доступности и производительности' },
+      { command: '/critique', description: 'Эвристический UX-обзор экрана с оценкой' },
+      { command: '/polish', description: 'Финальный полирующий проход перед сдачей' },
+      { command: '/animate', description: 'Добавить осмысленные анимации в интерфейс' },
+    ],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+  {
+    id: 'seed-res-apple-design',
+    name: 'Apple Design (Emil Kowalski)',
+    url: 'https://github.com/emilkowalski/skills/blob/main/skills/apple-design/SKILL.md',
+    kind: 'skill',
+    description: 'Fluid-интерфейсы по докладам WWDC: прерываемые пружины, материалы, reduced motion.',
+    commands: [],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+  {
+    id: 'seed-res-ui-ux-pro-max',
+    name: 'UI UX Pro Max',
+    url: 'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill',
+    kind: 'skill',
+    description: 'Скилл + локальный поиск по стилям, палитрам, шрифтам и UX-правилам (22 стека).',
+    commands: [],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+  {
+    id: 'seed-res-getdesign',
+    name: 'GetDesign',
+    url: 'https://getdesign.md/',
+    kind: 'link',
+    description: 'Каталог разборов дизайна и DESIGN.md-систем для агентов (Linear, Vercel, Apple…).',
+    commands: [],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+  {
+    id: 'seed-res-motion',
+    name: 'Motion',
+    url: 'https://motion.dev/',
+    kind: 'link',
+    description: 'Библиотека анимаций для React/JS (ex-Framer Motion): пружины, переходы, layout-анимации.',
+    commands: [],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+  {
+    id: 'seed-res-glassy',
+    name: 'Glassy Navbar V3 (референс)',
+    url: 'https://www.instagram.com/reel/DejnEUMzOdQ/',
+    kind: 'link',
+    description: 'Видеореференс стеклянной навигации: прозрачность, блюр, hover-эффекты.',
+    commands: [],
+    createdAt: '2026-09-01T00:00:00Z',
+  },
+];
+
+/** Приводит сохранённую запись «Склада» к ResourceItem; битые — в null. */
+export const normalizeResource = (raw: unknown): ResourceItem | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const name = typeof r.name === 'string' ? r.name.trim() : '';
+  if (!name) return null;
+  const kind = RESOURCE_KINDS.includes(r.kind as ResourceKind) ? (r.kind as ResourceKind) : 'link';
+  const commands = (Array.isArray(r.commands) ? r.commands : [])
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .map((c) => ({
+      command: typeof c.command === 'string' ? c.command.trim() : '',
+      description: typeof c.description === 'string' ? c.description : '',
+    }))
+    .filter((c) => c.command.startsWith('/'));
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id : newId(),
+    name,
+    url: typeof r.url === 'string' ? r.url : '',
+    kind,
+    description: typeof r.description === 'string' ? r.description : '',
+    commands,
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString(),
+  };
+};
 
 export interface CreateFolderOptions {
   parent?: string | null;
@@ -72,6 +186,8 @@ export const migratePersisted = (
 ): {
   prompts: Prompt[];
   folders: Folder[];
+  versions: PromptVersion[];
+  resources: ResourceItem[];
   selectedFolderId: string;
   editorMode: EditorMode;
   sortBy: SortKey;
@@ -94,9 +210,22 @@ export const migratePersisted = (
     selectedFolderId = folders.find((f) => f.name === selectedFolderId)?.id ?? 'all';
   }
 
+  // v4: история версий промтов (отсутствует в данных ≤v3 → пустой массив).
+  const versions = (Array.isArray(p.versions) ? p.versions : [])
+    .map(normalizePromptVersion)
+    .filter((v): v is PromptVersion => v !== null);
+
+  // v5: «Склад полезностей». Поля ещё нет (данные ≤v4) → сиды из каталога;
+  // если поле есть (даже пустой массив — пользователь всё удалил) — уважаем его.
+  const resources = Array.isArray(p.resources)
+    ? (p.resources as unknown[]).map(normalizeResource).filter((r): r is ResourceItem => r !== null)
+    : seedResources;
+
   return {
     prompts: prompts.length ? prompts : seedPrompts,
     folders: folders.length ? folders : normalizeFolders(seedFolders),
+    versions,
+    resources,
     selectedFolderId,
     editorMode: (p.editorMode as EditorMode) ?? 'edit',
     sortBy: (p.sortBy as SortKey) ?? 'updated',
@@ -110,6 +239,8 @@ interface PromtovaState {
   prompts: Prompt[];
   folders: Folder[];
   tags: Tag[];
+  versions: PromptVersion[];
+  resources: ResourceItem[];
   selectedPromptId: PromptId | null;
   selectedFolderId: string; // 'all' | 'starred' | id папки
   searchQuery: string;
@@ -133,9 +264,31 @@ interface PromtovaState {
   toggleStar: (id: PromptId) => void;
   incrementUsage: (id: PromptId) => void;
 
+  // История версий (из PR #1 форка dzemitryagent, адаптировано под монолитный стор)
+  saveVersion: (id: PromptId, note?: string) => PromptVersion | null;
+  restoreVersion: (promptId: PromptId, versionId: string) => boolean;
+  deleteVersion: (promptId: PromptId, versionId: string) => void;
+
+  // «Склад полезностей»: проекты/ссылки/скиллы с их slash-командами
+  addResource: (item: Omit<ResourceItem, 'id' | 'createdAt'>) => ResourceItem;
+  deleteResource: (id: string) => void;
+  /** Редактирует команду ресурса (сама команда и/или описание — например, перевод). */
+  updateResourceCommand: (
+    resourceId: string,
+    index: number,
+    patch: { command?: string; description?: string },
+  ) => boolean;
+  /** Добавляет команду существующему ресурсу; дубликат с пустым описанием дополняет. */
+  addResourceCommand: (resourceId: string, cmd: { command: string; description: string }) => boolean;
+  removeResourceCommand: (resourceId: string, index: number) => void;
+
   // Переменные (§4.2)
   setVar: (id: PromptId, key: string, value: string) => void;
   pruneVars: (id: PromptId) => void;
+  /** Адаптирует все введённые значения переменных; возвращает число изменённых. */
+  adaptVars: (id: PromptId) => number;
+  /** Полностью очищает введённые значения переменных промпта. */
+  clearVars: (id: PromptId) => void;
 
   // Папки (§3)
   selectFolder: (folderId: string) => void;
@@ -160,6 +313,7 @@ interface PromtovaState {
     incoming: Prompt[],
     conflicts: MergeConflict[],
     incomingFolders: Folder[],
+    incomingVersions?: PromptVersion[],
   ) => { foldersCreated: number; imported: number; skipped: number; replaced: number };
 
   // Перемещение промпта между папками
@@ -196,6 +350,8 @@ export const usePromtovaStore = create<PromtovaState>()(
       prompts: seedPrompts,
       folders: normalizeFolders(seedFolders),
       tags: recomputeTags(seedPrompts),
+      versions: [],
+      resources: seedResources,
       selectedPromptId: 'seed-1',
       selectedFolderId: 'all',
       searchQuery: '',
@@ -207,7 +363,10 @@ export const usePromtovaStore = create<PromtovaState>()(
       autosave: true,
       editorFontSize: 13,
 
-      selectPrompt: (id) => set({ selectedPromptId: id, isDirty: false }),
+      selectPrompt: (id) => {
+        versionedInSession.clear();
+        set({ selectedPromptId: id, isDirty: false });
+      },
 
       createPrompt: (folder = 'Development') => {
         const id = newId();
@@ -233,6 +392,22 @@ export const usePromtovaStore = create<PromtovaState>()(
 
       updatePrompt: (id, patch) => {
         set((s) => {
+          // Авто-снапшот: первая правка промпта в сессии сохраняет его
+          // pre-change состояние как версию (не плодим версию на каждый чих).
+          let versions = s.versions;
+          const preChange = s.prompts.find((p) => p.id === id);
+          if (preChange && !versionedInSession.has(id)) {
+            versionedInSession.add(id);
+            const last = [...s.versions]
+              .reverse()
+              .find((v) => v.promptId === id);
+            if (!last || !snapshotsEqual(last.snapshot, snapshotPrompt(preChange))) {
+              versions = capPromptVersions(
+                [...s.versions, createPromptVersion(preChange, s.versions)],
+                id,
+              );
+            }
+          }
           const prompts = s.prompts.map((p) => {
             if (p.id !== id) return p;
             const next = { ...p, ...patch, updatedAt: new Date().toISOString() };
@@ -248,17 +423,143 @@ export const usePromtovaStore = create<PromtovaState>()(
             }
             return next;
           });
-          return { prompts, tags: recomputeTags(prompts) };
+          return { prompts, tags: recomputeTags(prompts), versions };
         });
       },
 
+      saveVersion: (id, note = '') => {
+        const s = get();
+        const prompt = s.prompts.find((p) => p.id === id);
+        if (!prompt) return null;
+        const last = [...s.versions].reverse().find((v) => v.promptId === id);
+        if (last && snapshotsEqual(last.snapshot, snapshotPrompt(prompt))) return last;
+        const version = createPromptVersion(prompt, s.versions, note);
+        versionedInSession.add(id);
+        set((st) => ({ versions: capPromptVersions([...st.versions, version], id) }));
+        return version;
+      },
+
+      restoreVersion: (promptId, versionId) => {
+        const s = get();
+        const prompt = s.prompts.find((p) => p.id === promptId);
+        const version = s.versions.find((v) => v.id === versionId && v.promptId === promptId);
+        if (!prompt || !version) return false;
+        const now = new Date().toISOString();
+        const restored = restorePromptFromSnapshot(prompt, version.snapshot);
+        restored.updatedAt = now;
+        restored.preview = makePreview(getPromptText(restored));
+        // Страховочный снапшот текущего состояния — откат самого отката.
+        const last = [...s.versions].reverse().find((v) => v.promptId === promptId);
+        const safety =
+          last && snapshotsEqual(last.snapshot, snapshotPrompt(prompt))
+            ? s.versions
+            : capPromptVersions(
+                [...s.versions, createPromptVersion(prompt, s.versions, 'Перед восстановлением', now)],
+                promptId,
+              );
+        const prompts = s.prompts.map((p) => (p.id === promptId ? restored : p));
+        versionedInSession.delete(promptId);
+        set({ prompts, tags: recomputeTags(prompts), versions: safety });
+        return true;
+      },
+
+      deleteVersion: (promptId, versionId) => {
+        set((st) => ({
+          versions: st.versions.filter((v) => !(v.promptId === promptId && v.id === versionId)),
+        }));
+      },
+
+      addResource: (item) => {
+        const created: ResourceItem = {
+          ...item,
+          id: newId(),
+          createdAt: new Date().toISOString(),
+          commands: item.commands.filter((c) => c.command.trim().startsWith('/')),
+        };
+        set((st) => ({ resources: [created, ...st.resources] }));
+        return created;
+      },
+
+      deleteResource: (id) => {
+        set((st) => ({ resources: st.resources.filter((r) => r.id !== id) }));
+      },
+
+      updateResourceCommand: (resourceId, index, patch) => {
+        const s = get();
+        const res = s.resources.find((r) => r.id === resourceId);
+        const current = res?.commands[index];
+        if (!res || !current) return false;
+        const command =
+          patch.command !== undefined ? normalizeResourceCommand(patch.command) : current.command;
+        if (!command) return false;
+        const dup = res.commands.some(
+          (c, i) => i !== index && c.command.toLowerCase() === command.toLowerCase(),
+        );
+        if (dup) return false;
+        const description = patch.description !== undefined ? patch.description : current.description;
+        set((st) => ({
+          resources: st.resources.map((r) =>
+            r.id === resourceId
+              ? {
+                  ...r,
+                  commands: r.commands.map((c, i) =>
+                    i === index ? { command, description } : c,
+                  ),
+                }
+              : r,
+          ),
+        }));
+        return true;
+      },
+
+      addResourceCommand: (resourceId, cmd) => {
+        const command = normalizeResourceCommand(cmd.command);
+        if (!command) return false;
+        const s = get();
+        const res = s.resources.find((r) => r.id === resourceId);
+        if (!res) return false;
+        const description = cmd.description.trim();
+        const existingIdx = res.commands.findIndex(
+          (c) => c.command.toLowerCase() === command.toLowerCase(),
+        );
+        set((st) => ({
+          resources: st.resources.map((r) => {
+            if (r.id !== resourceId) return r;
+            if (existingIdx >= 0) {
+              return {
+                ...r,
+                commands: r.commands.map((c, i) =>
+                  i === existingIdx && !c.description && description
+                    ? { ...c, description }
+                    : c,
+                ),
+              };
+            }
+            return { ...r, commands: [...r.commands, { command, description }] };
+          }),
+        }));
+        return true;
+      },
+
+      removeResourceCommand: (resourceId, index) => {
+        set((st) => ({
+          resources: st.resources.map((r) =>
+            r.id === resourceId
+              ? { ...r, commands: r.commands.filter((_, i) => i !== index) }
+              : r,
+          ),
+        }));
+      },
+
       deletePrompt: (id) => {
+        versionedInSession.delete(id);
         set((s) => {
           const prompts = s.prompts.filter((p) => p.id !== id);
           const wasSelected = s.selectedPromptId === id;
           return {
             prompts,
             tags: recomputeTags(prompts),
+            versions: s.versions.filter((v) => v.promptId !== id),
             selectedPromptId: wasSelected ? (prompts[0]?.id ?? null) : s.selectedPromptId,
           };
         });
@@ -317,6 +618,34 @@ export const usePromtovaStore = create<PromtovaState>()(
             p.id === id
               ? { ...p, vars: { ...p.vars, [key]: value }, updatedAt: new Date().toISOString() }
               : p,
+          ),
+        }));
+      },
+
+      adaptVars: (id) => {
+        const s = get();
+        const prompt = s.prompts.find((p) => p.id === id);
+        if (!prompt) return 0;
+        let changed = 0;
+        const vars: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prompt.vars)) {
+          const adapted = adaptVariableValue(v);
+          if (adapted !== v) changed++;
+          vars[k] = adapted;
+        }
+        if (changed === 0) return 0;
+        set((st) => ({
+          prompts: st.prompts.map((p) =>
+            p.id === id ? { ...p, vars, updatedAt: new Date().toISOString() } : p,
+          ),
+        }));
+        return changed;
+      },
+
+      clearVars: (id) => {
+        set((s) => ({
+          prompts: s.prompts.map((p) =>
+            p.id === id ? { ...p, vars: {}, updatedAt: new Date().toISOString() } : p,
           ),
         }));
       },
@@ -632,7 +961,7 @@ export const usePromtovaStore = create<PromtovaState>()(
 
       // ============ Импорт (§5) ============
 
-      applyImport: (incoming, conflicts, incomingFolders) => {
+      applyImport: (incoming, conflicts, incomingFolders, incomingVersions = []) => {
         const s = get();
         const merged = applyMerge(s.prompts, incoming, conflicts);
 
@@ -721,7 +1050,34 @@ export const usePromtovaStore = create<PromtovaState>()(
         // но их parent связь теперь известна — обновляем parent (только если ранее был null и теперь есть родитель)
         const finalFolders = normalizeFolders(folders);
 
-        set({ prompts: merged.prompts, folders: finalFolders, tags: recomputeTags(merged.prompts) });
+        // История версий из файла: promptId входящих промтов после applyMerge
+        // мог смениться (новые id / overwrite сохраняет существующий) —
+        // сопоставляем по ключу конфликта, id перевыдаём при коллизии,
+        // номера версий перенумеровываем под локальную историю (collision-safe).
+        let versions = s.versions;
+        if (incomingVersions.length) {
+          const finalByKey = new Map<string, Prompt>();
+          merged.prompts.forEach((p) => {
+            const k = conflictKey(p);
+            if (!finalByKey.has(k)) finalByKey.set(k, p);
+          });
+          const incomingById = new Map(incoming.map((p) => [p.id, p]));
+          const takenIds = new Set(versions.map((v) => v.id));
+          for (const v of incomingVersions) {
+            const inc = incomingById.get(v.promptId);
+            if (!inc) continue;
+            const final = finalByKey.get(conflictKey(inc));
+            if (!final) continue;
+            const id = v.id && !takenIds.has(v.id) ? v.id : newId();
+            takenIds.add(id);
+            versions = capPromptVersions(
+              [...versions, { ...v, id, promptId: final.id, version: nextVersionNumber(versions, final.id) }],
+              final.id,
+            );
+          }
+        }
+
+        set({ prompts: merged.prompts, folders: finalFolders, tags: recomputeTags(merged.prompts), versions });
         return {
           foldersCreated: created,
           imported: merged.imported,
@@ -885,19 +1241,21 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 3,
+      version: 5,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
         prompts: s.prompts,
         folders: s.folders,
+        versions: s.versions,
+        resources: s.resources,
         selectedFolderId: s.selectedFolderId,
         editorMode: s.editorMode,
         sortBy: s.sortBy,
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3. */
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»). */
       migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {
@@ -1041,6 +1399,7 @@ export interface Toast {
 interface UIState {
   settingsOpen: boolean;
   exportOpen: boolean;
+  libraryOpen: boolean;
   folderModalOpen: boolean;
   tagModalOpen: boolean;
   themeEditorOpen: boolean;
@@ -1068,6 +1427,8 @@ interface UIState {
   closeSettings: () => void;
   openExport: () => void;
   closeExport: () => void;
+  openLibrary: () => void;
+  closeLibrary: () => void;
   openFolderModal: (parentId?: string | null) => void;
   closeFolderModal: () => void;
   openTagModal: () => void;
@@ -1099,6 +1460,7 @@ let toastCounter = 0;
 
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
+  libraryOpen: false,
   exportOpen: false,
   folderModalOpen: false,
   tagModalOpen: false,
@@ -1120,6 +1482,8 @@ export const useUIStore = create<UIState>((set) => ({
   closeSettings: () => set({ settingsOpen: false }),
   openExport: () => set({ exportOpen: true }),
   closeExport: () => set({ exportOpen: false }),
+  openLibrary: () => set({ libraryOpen: true }),
+  closeLibrary: () => set({ libraryOpen: false }),
   openFolderModal: (parentId = null) =>
     // Создание папки идёт через единую форму FolderEditor (ЦЕЛЬ 2, §5.1):
     // create == edit, targetId = null.

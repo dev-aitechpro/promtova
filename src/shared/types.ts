@@ -70,12 +70,56 @@ export interface CustomTheme {
   colors: Record<string, string>;
 }
 
+/**
+ * Редактируемое состояние промпта — содержимое снапшота версии истории.
+ * Служебные поля (id/createdAt/updatedAt/usageCount) в снапшот не входят:
+ * восстановление сохраняет идентичность и счётчики живого промпта.
+ */
+export type PromptVersionSnapshot = Pick<
+  Prompt,
+  | 'title' | 'tags' | 'preview' | 'path' | 'content'
+  | 'system' | 'context' | 'output' | 'useTemplate'
+  | 'vars' | 'starred' | 'folder'
+  | 'icon' | 'color' | 'background' | 'isPinned' | 'order'
+>;
+
+/** Запись истории версий промпта (адаптировано из PR #1 форка dzemitryagent). */
+export interface PromptVersion {
+  id: string;
+  promptId: PromptId;
+  version: number;
+  createdAt: string;
+  note: string;
+  snapshot: PromptVersionSnapshot;
+}
+
+/** Тип записи «Склада полезностей». */
+export type ResourceKind = 'link' | 'skill' | 'plugin' | 'extension' | 'project';
+
+/** Slash-команда агента (например, `/audit`) с человеческим описанием. */
+export interface ResourceCommand {
+  command: string;
+  description: string;
+}
+
+/** Запись «Склада»: проект/ссылка/скилл/плагин со списком своих команд. */
+export interface ResourceItem {
+  id: string;
+  name: string;
+  url: string;
+  kind: ResourceKind;
+  description: string;
+  commands: ResourceCommand[];
+  createdAt: string;
+}
+
 /** Формат файла экспорта `.prmt` (§5.2 — включает папки). */
 export interface ExportData {
   version: string;
   exportedAt: string;
   prompts: Prompt[];
   folders: Folder[];
+  versions?: PromptVersion[];
 }
 
 export type EditorMode = 'view' | 'edit' | 'split';

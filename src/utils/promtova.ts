@@ -40,6 +40,48 @@ export const extractVariables = (content: string): string[] => {
 };
 
 /**
+ * Адаптация введённого значения переменной: пользователь вставляет условия,
+ * ссылки, сайты «как есть» из разных источников — приводим к чистому виду.
+ *  - убираем zero-width/BOM-мусор и переносы CRLF→LF;
+ *  - trim, хвостовые пробелы строк, 3+ пустых строк → одна пустая;
+ *  - снимаем одну окружающую пару кавычек («», "", '', “”);
+ *  - однострочные значения: множественные пробелы → один;
+ *  - сайт без схемы (www.… / домен.tld/путь) → добавляем https://.
+ *    Обычный текст, e-mail и имена файлов (report.pdf) не трогаем.
+ */
+const SITE_TLD = '(?:com|net|org|ru|io|dev|ai|co|info|biz|me|pro|fun|site|online|cc|su|by|kz|ua|app|xyz|tech)';
+export const adaptVariableValue = (raw: string): string => {
+  let v = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\r\n?/g, '\n').trim();
+  const QUOTE_PAIRS: Array<[string, string]> = [
+    ['"', '"'],
+    ["'", "'"],
+    ['«', '»'],
+    ['“', '”'],
+    ['‘', '’'],
+  ];
+  for (const [open, close] of QUOTE_PAIRS) {
+    if (v.length >= open.length + close.length && v.startsWith(open) && v.endsWith(close)) {
+      v = v.slice(open.length, v.length - close.length).trim();
+      break;
+    }
+  }
+  v = v
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n');
+  if (!v.includes('\n')) v = v.replace(/\s{2,}/g, ' ');
+  if (!/\s/.test(v)) {
+    if (/^www\./i.test(v)) {
+      v = `https://${v}`;
+    } else if (new RegExp(`^[a-z0-9-]+(\\.[a-z0-9-]+)*\\.${SITE_TLD}(/\\S*)?$`, 'i').test(v)) {
+      v = `https://${v}`;
+    }
+  }
+  return v.trim();
+};
+
+/**
  * Допускаем только безопасные схемы (§8.4). Всё прочее (`javascript:`, `data:` и т.п.)
  * отклоняется — ссылка остаётся обычным текстом.
  */

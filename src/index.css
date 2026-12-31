@@ -11,16 +11,61 @@ html, body, #root {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Onest (OFL, кириллица) + JetBrains Mono — пара вместо «заезженного» Inter:
+     современный гротеск, тот же developer-характер, но своё лицо. */
+  font-family: 'Onest', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Roboto, sans-serif;
   font-size: 14px;
   font-weight: 400;
   line-height: 1.5;
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: var(--bg-primary);
+  /* Aurora-подложка десктопного окна: мягкое акцентное свечение углов.
+     Стеклянные панели поверх неё дают глубину без картинок и WebGL. */
+  background-color: var(--bg-primary);
+  background-image:
+    radial-gradient(900px 520px at 10% -12%, color-mix(in srgb, var(--accent-primary) 30%, transparent), transparent 62%),
+    radial-gradient(820px 500px at 98% 112%, color-mix(in srgb, var(--status-info) 22%, transparent), transparent 58%),
+    radial-gradient(640px 420px at 88% -14%, color-mix(in srgb, var(--editor-keyword) 16%, transparent), transparent 60%);
+  background-attachment: fixed;
   color: var(--text-primary);
   overflow: hidden;
 }
+
+/* Дрейфующие цветные «орбы» под стеклом: медленное движение только transform,
+   при reduced-motion гасится глобальным медиа-правилом ниже. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+}
+body::before {
+  width: 460px;
+  height: 460px;
+  left: -120px;
+  top: -160px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent-primary) 55%, transparent), transparent 68%);
+  filter: blur(48px);
+  animation: auroraDrift 26s ease-in-out infinite alternate;
+}
+body::after {
+  width: 520px;
+  height: 520px;
+  right: -160px;
+  bottom: -200px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--status-info) 48%, transparent), transparent 68%);
+  filter: blur(56px);
+  animation: auroraDrift 32s ease-in-out infinite alternate-reverse;
+}
+@keyframes auroraDrift {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(70px, 46px, 0) scale(1.12); }
+}
+#root { position: relative; z-index: 1; }
 
 /* ============= DARK THEME (default) ============= */
 :root,
@@ -123,7 +168,9 @@ body {
   --scrollbar-track: transparent;
 }
 
-/* ============= Spacing ============= */
+/* ============= Дизайн-токены (Aurora Glass) =============
+   Стекло выводится из переменных темы через color-mix, поэтому пресеты
+   и кастомные темы подхватывают его автоматически. */
 :root {
   --space-1: 4px;
   --space-2: 8px;
@@ -134,39 +181,84 @@ body {
   --space-8: 32px;
   --space-10: 40px;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
 
-  --transition-fast: 120ms ease;
-  --transition-base: 140ms ease;
-  --transition-slow: 180ms ease;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 120ms var(--ease-out);
+  --transition-base: 180ms var(--ease-out);
+  --transition-slow: 260ms var(--ease-out);
+
+  --glass-blur: 24px;
+  --glass-panel: color-mix(in srgb, var(--bg-panel) 58%, transparent);
+  --glass-sidebar: color-mix(in srgb, var(--bg-sidebar) 60%, transparent);
+  --glass-elevated: color-mix(in srgb, var(--bg-elevated) 68%, transparent);
+  --glass-chrome: color-mix(in srgb, var(--bg-panel) 46%, transparent);
+  --glass-border: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --glass-border-strong: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  --shadow-panel: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-glow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 32%, transparent);
+  --accent-glow: 0 6px 22px color-mix(in srgb, var(--accent-primary) 38%, transparent);
+}
+
+[data-theme="light"] {
+  --shadow-panel: 0 16px 44px rgba(20, 24, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+/* Стеклянная панель: полупрозрачная поверхность + blur/saturate подложки.
+   Материал — функциональный слой (Apple HIG): контент «под стеклом» не крадёт фокус. */
+.glass-panel {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-panel);
+}
+.glass-sidebar {
+  background: var(--glass-sidebar);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-panel);
+}
+.glass-strong {
+  background: var(--glass-elevated);
+  -webkit-backdrop-filter: blur(28px) saturate(1.75);
+  backdrop-filter: blur(28px) saturate(1.75);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--shadow-lg);
+}
+.glass-chrome {
+  background: var(--glass-chrome);
+  -webkit-backdrop-filter: blur(14px) saturate(1.45);
+  backdrop-filter: blur(14px) saturate(1.45);
 }
 
 /* ============= Scrollbar ============= */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--scrollbar-track);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-primary);
+  background: color-mix(in srgb, var(--accent-primary) 45%, transparent);
   background-clip: padding-box;
   border: 2px solid transparent;
 }
 
 /* ============= Selection ============= */
 ::selection {
-  background: var(--accent-subtle);
+  background: color-mix(in srgb, var(--accent-primary) 38%, transparent);
   color: var(--text-primary);
 }
 
@@ -216,17 +308,40 @@ body {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
 }
+/* Появление карточек списка: лёгкий подъём + масштаб, stagger задаётся инлайном */
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(7px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* Материализация модалки: масштаб + прозрачность от текущего состояния (прерываемо) */
+@keyframes materialIn {
+  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
 
-.animate-fade-in { animation: fadeIn 150ms ease both; }
-.animate-slide-up { animation: slideUp 200ms ease both; }
-.animate-slide-down { animation: slideDown 200ms ease both; }
-.animate-scale-in { animation: scaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-fade-in { animation: fadeIn 180ms var(--ease-out) both; }
+.animate-slide-up { animation: slideUp 240ms var(--ease-out) both; }
+.animate-slide-down { animation: slideDown 240ms var(--ease-out) both; }
+.animate-scale-in { animation: materialIn 260ms var(--ease-out) both; }
 .animate-pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
+.animate-card-in { animation: cardIn 300ms var(--ease-out) both; }
 
-/* Button press */
+/* Мгновенная обратная связь на нажатие (Apple: отклик в момент pointer-down) */
+.btn-press {
+  transition: transform 100ms ease-out;
+}
 .btn-press:active {
-  transform: scale(0.98);
-  transition: transform 100ms ease;
+  transform: scale(0.97);
+}
+
+/* Hover-подъём карточек списка */
+.prompt-card {
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+.prompt-card:hover {
+  transform: translateY(-1px);
 }
 
 /* Focus rings */
@@ -343,7 +458,25 @@ select:focus-visible,
 
 /* Toast */
 .toast-enter {
-  animation: slideDown 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideDown 260ms var(--ease-out) both;
+}
+
+/* ============= Доступность движения и материалов ============= */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body { background-image: none; }
+  body::before, body::after { display: none; }
+  .glass-panel { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-sidebar { background: var(--bg-sidebar); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-strong { background: var(--bg-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-chrome { background: var(--bg-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* Адаптивный заголовок промта: safe-zone, не прилипаем к краям и не расползаемся (§3.5 ТЗ) */

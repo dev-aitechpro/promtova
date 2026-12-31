@@ -32,6 +32,10 @@ contextBridge.exposeInMainWorld('promtova', {
     fetch: () => ipcRenderer.invoke('catalog:fetch'),
   },
 
+  clipboard: {
+    writeText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
+  },
+
   app: {
     isElectron: true,
     dataPath: info.dataPath || null,

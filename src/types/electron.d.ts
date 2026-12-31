@@ -67,11 +67,18 @@ export interface NativeAppApi {
   openExternal(url: string): Promise<void>;
 }
 
+export interface NativeClipboardApi {
+  /** Записывает текст в системный буфер (main-процесс, electron.clipboard). */
+  writeText(text: string): Promise<boolean>;
+}
+
 export interface PromtovaApi {
   stores: NativeStoresApi;
   file: NativeFileApi;
   catalog: NativeCatalogApi;
   app: NativeAppApi;
+  /** Optional: отсутствует в старых preload и веб-режиме. */
+  clipboard?: NativeClipboardApi;
 }
 
 declare global {

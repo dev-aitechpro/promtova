@@ -9,12 +9,7 @@ const ToastStack = () => {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="toast-enter pointer-events-auto flex min-w-[280px] max-w-sm items-start gap-3 rounded-lg border px-4 py-3 shadow-lg"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-primary)',
-            boxShadow: 'var(--shadow-lg)',
-          }}
+          className="glass-strong toast-enter pointer-events-auto flex min-w-[280px] max-w-sm items-start gap-3 rounded-xl px-4 py-3"
         >
           {t.type === 'success' && <CheckCircle2 size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--status-success)' }} />}
           {t.type === 'error' && <AlertCircle size={18} className="mt-0.5 shrink-0" style={{ color: 'var(--status-error)' }} />}

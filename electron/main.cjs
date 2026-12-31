@@ -3,7 +3,7 @@
 // Загружает single-file сборку renderer (dist/index.html) и держит весь доступ к диску.
 
 const path = require('path');
-const { app, BrowserWindow, dialog, session, ipcMain, shell, net } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, session, ipcMain, shell, net } = require('electron');
 
 const { createStore, registerStoreHandlers } = require('./storeService.cjs');
 const { registerFileHandlers } = require('./fileService.cjs');
@@ -116,6 +116,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('app:openExternal', (_event, url) => {
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
     return shell.openExternal(url);
+  });
+
+  // Нативный буфер обмена: renderer в file:// контексте не может полагаться
+  // на navigator.clipboard/execCommand — копирование команд и промтов идёт сюда.
+  ipcMain.handle('clipboard:writeText', (_event, text) => {
+    clipboard.writeText(typeof text === 'string' ? text : String(text ?? ''));
+    return true;
   });
 
   // Каталог промтов из репозитория. Скачиваем в main-процессе: renderer не может

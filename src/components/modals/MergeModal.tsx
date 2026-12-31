@@ -39,7 +39,7 @@ const MergeModal = () => {
     setConflicts((cs) => cs.map((c) => ({ ...c, action })));
 
   const apply = () => {
-    const result = applyImport(mergeImport.prompts, conflicts, mergeImport.folders);
+    const result = applyImport(mergeImport.prompts, conflicts, mergeImport.folders, mergeImport.versions);
     const parts = [`Импортировано: ${result.imported}`];
     if (result.replaced) parts.push(`заменено: ${result.replaced}`);
     if (result.skipped) parts.push(`пропущено: ${result.skipped}`);

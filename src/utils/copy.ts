@@ -8,8 +8,19 @@ export const promptTextForCopy = (p: Prompt, substitute: boolean): string => {
   return substitute ? substituteVariables(text, p.vars) : text;
 };
 
-/** Копирование с фолбэком для сборок без secure context (file://). */
+/** Копирование с фолбэками: нативный мост Electron → navigator.clipboard → textarea. */
 export const copyToClipboard = async (text: string): Promise<boolean> => {
+  // 1) Нативный буфер Electron (гарантированно работает в десктопе, file://)
+  try {
+    const bridge = window.promtova?.clipboard;
+    if (bridge && typeof bridge.writeText === 'function') {
+      const ok = await bridge.writeText(text);
+      if (ok) return true;
+    }
+  } catch {
+    // ниже — браузерные пути
+  }
+  // 2) Системный буфер браузера (secure context)
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(text);

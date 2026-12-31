@@ -20,16 +20,13 @@ const Modal = ({
 }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-4 animate-fade-in" style={{ background: 'rgba(0,0,0,0.55)' }}>
+    <div
+      className="animate-fade-in fixed inset-0 z-40 flex items-center justify-center p-4"
+      style={{ background: 'rgba(0,0,0,0.42)', backdropFilter: 'blur(10px) saturate(1.4)', WebkitBackdropFilter: 'blur(10px) saturate(1.4)' }}
+    >
       <div
-        className="animate-scale-in flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border"
-        style={{
-          width,
-          maxWidth: '100%',
-          background: 'var(--bg-elevated)',
-          borderColor: 'var(--border-primary)',
-          boxShadow: 'var(--shadow-lg)',
-        }}
+        className="glass-strong animate-scale-in flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl"
+        style={{ width, maxWidth: '100%' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -48,8 +45,8 @@ const Modal = ({
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
           <div
-            className="flex items-center justify-end gap-2 border-t px-5 py-3"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}
+            className="glass-chrome flex items-center justify-end gap-2 border-t px-5 py-3"
+            style={{ borderColor: 'var(--glass-border)' }}
           >
             {footer}
           </div>

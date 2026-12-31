@@ -10,7 +10,7 @@ import { Download, Check } from 'lucide-react';
 
 const ExportModal = () => {
   const { exportOpen, closeExport, pushToast } = useUIStore();
-  const { prompts, folders } = usePromtovaStore();
+  const { prompts, folders, versions } = usePromtovaStore();
   const [scope, setScope] = useState<'all' | 'selected' | 'one'>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set());
@@ -72,7 +72,12 @@ const ExportModal = () => {
       pushToast({ type: 'warning', message: 'Нечего экспортировать' });
       return;
     }
-    const payload: ExportData = buildExportData(promptsOut, foldersOut);
+    const exportedIds = new Set(promptsOut.map((p) => p.id));
+    const payload: ExportData = buildExportData(
+      promptsOut,
+      foldersOut,
+      versions.filter((v) => exportedIds.has(v.promptId)),
+    );
     const saved = await saveTextFile(filename, JSON.stringify(payload, null, 2));
     if (!saved) return;
     pushToast({

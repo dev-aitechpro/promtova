@@ -87,10 +87,7 @@ const PromptList = () => {
   };
 
   return (
-    <section
-      className="flex h-full w-[340px] shrink-0 flex-col border-r"
-      style={{ background: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
-    >
+    <section className="glass-panel flex h-full w-[340px] shrink-0 flex-col overflow-hidden rounded-2xl">
       {/* Header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center justify-between">
@@ -213,10 +210,11 @@ const PromptList = () => {
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {filtered.map((p) => (
+            {filtered.map((p, i) => (
               <PromptCard
                 key={p.id}
                 prompt={p}
+                index={i}
                 active={selectedPromptId === p.id}
                 onClick={() => selectPrompt(p.id)}
                 onStar={() => toggleStar(p.id)}
@@ -235,8 +233,8 @@ const PromptList = () => {
 
       {/* Footer stats */}
       <div
-        className="flex items-center justify-between border-t px-4 py-2 text-[10.5px]"
-        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+        className="glass-chrome flex items-center justify-between border-t px-4 py-2 text-[10.5px]"
+        style={{ borderColor: 'var(--glass-border)', color: 'var(--text-muted)' }}
       >
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
@@ -254,6 +252,7 @@ const PromptList = () => {
 const PromptCard = ({
   prompt,
   active,
+  index = 0,
   onClick,
   onStar,
   onDelete,
@@ -261,6 +260,7 @@ const PromptCard = ({
 }: {
   prompt: Prompt;
   active: boolean;
+  index?: number;
   onClick: () => void;
   onStar: () => void;
   onDelete: () => void;
@@ -270,21 +270,29 @@ const PromptCard = ({
   return (
     <div
       onClick={onClick}
-      className="group relative cursor-pointer rounded-lg border p-3 transition-all"
+      className="prompt-card animate-card-in group relative cursor-pointer rounded-xl border p-3"
       style={{
-        background: active ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
-        borderColor: active ? 'var(--accent-primary)' : 'var(--border-subtle)',
+        background: active
+          ? 'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 24%, transparent), color-mix(in srgb, var(--bg-elevated) 62%, transparent))'
+          : 'color-mix(in srgb, var(--bg-elevated) 46%, transparent)',
+        borderColor: active ? 'color-mix(in srgb, var(--accent-primary) 55%, transparent)' : 'var(--glass-border)',
+        boxShadow: active ? 'var(--accent-glow)' : undefined,
+        animationDelay: `${Math.min(index, 10) * 35}ms`,
       }}
       onMouseEnter={(e) => {
         if (!active) {
-          (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)';
-          (e.currentTarget as HTMLElement).style.borderColor = 'var(--border-primary)';
+          const el = e.currentTarget as HTMLElement;
+          el.style.background = 'var(--glass-elevated)';
+          el.style.borderColor = 'var(--glass-border-strong)';
+          el.style.boxShadow = 'var(--shadow-md)';
         }
       }}
       onMouseLeave={(e) => {
         if (!active) {
-          (e.currentTarget as HTMLElement).style.background = 'var(--bg-elevated)';
-          (e.currentTarget as HTMLElement).style.borderColor = 'var(--border-subtle)';
+          const el = e.currentTarget as HTMLElement;
+          el.style.background = 'color-mix(in srgb, var(--bg-elevated) 46%, transparent)';
+          el.style.borderColor = 'var(--glass-border)';
+          el.style.boxShadow = '';
         }
       }}
     >

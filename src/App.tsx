@@ -20,18 +20,20 @@ import RenamePromptModal from './components/modals/RenamePromptModal';
 import ConfirmDeleteFolderModal from './components/modals/ConfirmDeleteFolderModal';
 import TagModal from './components/modals/TagModal';
 import MergeModal from './components/modals/MergeModal';
+import LibraryModal from './components/modals/LibraryModal';
 
 /** Загрузочный экран на время чтения файла данных (§2.4). */
 const Splash = () => (
-  <div
-    className="flex h-screen w-screen flex-col items-center justify-center gap-3"
-    style={{ background: 'var(--bg-primary)' }}
-  >
+  <div className="flex h-screen w-screen flex-col items-center justify-center gap-3">
     <div
-      className="flex h-12 w-12 items-center justify-center rounded-2xl"
-      style={{ background: 'var(--accent-primary)' }}
+      className="animate-scale-in flex h-14 w-14 items-center justify-center rounded-2xl"
+      style={{
+        background:
+          'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 82%, #ffffff), var(--accent-primary))',
+        boxShadow: 'var(--accent-glow)',
+      }}
     >
-      <Sparkles size={24} color="#fff" strokeWidth={2.5} />
+      <Sparkles size={26} color="#fff" strokeWidth={2.5} />
     </div>
     <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
       Загрузка базы промптов…
@@ -64,7 +66,7 @@ export default function App() {
   if (!hydrated) return <Splash />;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden" style={{ background: 'var(--bg-primary)' }}>
+    <div className="app-shell flex h-screen w-screen gap-3 overflow-hidden p-3">
       <Sidebar />
       <PromptList />
       <Editor />
@@ -79,6 +81,7 @@ export default function App() {
       <ConfirmDeleteFolderModal />
       <TagModal />
       <MergeModal />
+      <LibraryModal />
 
       <ToastStack />
       <UpdateBanner />

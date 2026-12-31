@@ -13,7 +13,7 @@ import { fetchCommunityCatalog } from '../utils/communityCatalog';
 import type { Folder } from '../shared/types';
 import {
   Plus, Search, Star, Settings, Download, Upload, FileText, X, Sparkles, Hash,
-  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload,
+  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload, Package,
 } from 'lucide-react';
 import { openExternal } from '../utils/openExternal';
 import { getAppVersion } from '../utils/appVersion';
@@ -23,6 +23,7 @@ const Sidebar = () => {
   const {
     folders,
     prompts,
+    resources,
     selectedFolderId,
     searchQuery,
     tags,
@@ -35,7 +36,7 @@ const Sidebar = () => {
     moveFolder,
     toggleTagFilter,
   } = usePromtovaStore();
-  const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, pushToast } =
+  const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, openLibrary, pushToast } =
     useUIStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -289,20 +290,36 @@ const Sidebar = () => {
 
   return (
     <aside
-      className="flex h-full w-[260px] shrink-0 flex-col border-r"
-      style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+      className="glass-sidebar flex h-full w-[260px] shrink-0 flex-col overflow-hidden rounded-2xl"
+      style={{
+        backgroundImage:
+          'linear-gradient(165deg, color-mix(in srgb, var(--accent-primary) 17%, transparent), transparent 42%, color-mix(in srgb, var(--status-info) 10%, transparent) 100%)',
+      }}
     >
       {/* Header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center gap-2">
           <div
-            className="flex h-8 w-8 items-center justify-center rounded-lg"
-            style={{ background: 'var(--accent-primary)' }}
+            className="flex h-9 w-9 items-center justify-center rounded-xl"
+            style={{
+              background:
+                'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 82%, #ffffff), var(--accent-primary))',
+              boxShadow: 'var(--accent-glow)',
+            }}
           >
-            <Sparkles size={16} color="#fff" strokeWidth={2.5} />
+            <Sparkles size={17} color="#fff" strokeWidth={2.5} />
           </div>
           <div className="flex flex-col leading-tight">
-            <span className="text-[15px] font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            <span
+              className="text-[15px] font-semibold tracking-tight"
+              style={{
+                background:
+                  'linear-gradient(92deg, var(--text-primary) 55%, var(--accent-primary))',
+                WebkitBackgroundClip: 'text',
+                backgroundClip: 'text',
+                color: 'transparent',
+              }}
+            >
               Промтовая
             </span>
             <span className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
@@ -373,6 +390,12 @@ const Sidebar = () => {
           count={counts.starred}
           active={selectedFolderId === 'starred'}
           onClick={() => selectFolder('starred')}
+        />
+        <NavItem
+          icon={<Package size={14} />}
+          label="Склад полезностей"
+          count={resources.length || undefined}
+          onClick={openLibrary}
         />
         {/* §8.2: пункт больше не открывает окно горячих клавиш */}
         <NavItem

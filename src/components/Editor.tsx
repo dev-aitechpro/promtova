@@ -2,11 +2,11 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
-import { substituteVariables, extractVariables, renderMarkdown, formatRelative, countWords, countChars, getPromptText } from '../utils/promtova';
+import { substituteVariables, extractVariables, renderMarkdown, formatRelative, countWords, countChars, getPromptText, adaptVariableValue } from '../utils/promtova';
 import { copyToClipboard, promptTextForCopy } from '../utils/copy';
 import { folderNameById, folderPath } from '../utils/folders';
 import { PromptTitle } from './ui/PromptTitle';
-import { Tag as TagIcon, Plus, Star, Eye, Pencil, Save, Copy, CopyPlus, Trash2, ChevronRight, X, Check, Sparkles, Hash, Keyboard, Folder, Zap, Palette, Layers, ArrowLeft, FileCode2, Type, FolderInput } from 'lucide-react';
+import { Tag as TagIcon, Plus, Star, Eye, Pencil, Save, Copy, CopyPlus, Trash2, ChevronRight, X, Check, Sparkles, Hash, Keyboard, Folder, Zap, Palette, Layers, ArrowLeft, FileCode2, Type, FolderInput, History, RotateCcw, Eraser, ClipboardCopy, ClipboardPaste } from 'lucide-react';
 
 // =============== Editor ===============
 const Editor = () => {
@@ -26,6 +26,8 @@ const Editor = () => {
     incrementUsage,
     setVar,
     pruneVars,
+    adaptVars,
+    clearVars,
     movePromptToFolder,
     autosave,
     editorFontSize,
@@ -33,6 +35,10 @@ const Editor = () => {
     removeTagFromPrompt,
     isDirty,
     lastSavedAt,
+    versions,
+    saveVersion,
+    restoreVersion,
+    deleteVersion,
   } = usePromtovaStore();
   const { pushToast } = useUIStore();
   const [tagInput, setTagInput] = useState('');
@@ -40,6 +46,13 @@ const Editor = () => {
   const saveTimerRef = useRef<number | null>(null);
 
   const prompt = prompts.find((p) => p.id === selectedPromptId);
+  const promptVersions = useMemo(
+    () =>
+      (prompt ? versions.filter((v) => v.promptId === prompt.id) : []).sort(
+        (a, b) => b.version - a.version,
+      ),
+    [versions, prompt],
+  );
 
   const availableTags = useMemo(() => tags.filter((t) => !prompt?.tags.includes(t.name)), [tags, prompt?.tags]);
   const filteredTags = useMemo(() => {
@@ -65,10 +78,7 @@ const Editor = () => {
 
   if (!prompt) {
     return (
-      <section
-        className="flex h-full flex-1 flex-col items-center justify-center"
-        style={{ background: 'var(--bg-primary)' }}
-      >
+      <section className="glass-panel animate-fade-in flex h-full flex-1 flex-col items-center justify-center rounded-2xl">
         <div
           className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl"
           style={{
@@ -175,7 +185,9 @@ const Editor = () => {
       incrementUsage(prompt.id);
       pushToast({
         type: 'success',
-        message: withVars ? 'Скопировано с подстановкой переменных' : 'Скопировано в буфер обмена',
+        message: withVars
+          ? 'Скопировано с подстановкой переменных'
+          : 'Скопировано: чистый шаблон с {{переменными}}',
       });
     } else {
       pushToast({ type: 'error', message: 'Не удалось скопировать' });
@@ -211,11 +223,15 @@ const Editor = () => {
   );
 
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col" style={{ background: 'var(--bg-primary)' }}>
+    <section className="glass-panel animate-fade-in flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl">
       {/* Editor Header */}
       <header
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-6 py-3.5"
-        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}
+        className="glass-chrome flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-6 py-3.5"
+        style={{
+          borderColor: 'var(--glass-border)',
+          backgroundImage:
+            'linear-gradient(90deg, color-mix(in srgb, var(--accent-primary) 14%, transparent), transparent 55%)',
+        }}
       >
         <div className="flex min-w-0 flex-1 flex-col">
           {editorMode === 'edit' ? (
@@ -359,7 +375,7 @@ const Editor = () => {
             <Save size={13} /> Сохранить
           </Button>
           <Button variant="secondary" size="sm" onClick={() => handleCopy(true)} title="⌘⇧C — подставить значения переменных">
-            <Zap size={13} /> С подстановкой
+            <Zap size={13} /> С данными
           </Button>
           <Button variant="primary" size="sm" onClick={() => handleCopy(false)} title="⌘C — скопировать как есть">
             <Copy size={13} /> Копировать
@@ -468,28 +484,63 @@ const Editor = () => {
       {/* Variables panel */}
       {vars.length > 0 && (
         <div
-          className="border-b px-6 py-3"
-          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)' }}
+          className="glass-chrome border-b px-6 py-3"
+          style={{ borderColor: 'var(--glass-border)' }}
         >
-          <div className="mb-2 flex items-center gap-1.5">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
             <Zap size={12} style={{ color: 'var(--accent-primary)' }} />
             <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
               Переменные ({vars.length})
             </span>
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              · подставляются при копировании с ⌘⇧C
+              · вставьте свои данные, адаптируйте и копируйте ниже
             </span>
-            <button
-              onClick={() => {
-                pruneVars(prompt.id);
-                pushToast({ type: 'info', message: 'Неиспользуемые значения удалены' });
-              }}
-              className="ml-auto rounded px-2 py-0.5 text-[10px] transition-colors"
-              style={{ color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}
-              title="Удалить значения переменных, которых нет в тексте (§4.2)"
-            >
-              Очистить лишние
-            </button>
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                onClick={() => {
+                  const changed = adaptVars(prompt.id);
+                  pushToast(
+                    changed > 0
+                      ? { type: 'success', message: `Адаптировано значений: ${changed}` }
+                      : { type: 'info', message: 'Введённые данные уже в порядке' },
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors"
+                style={{
+                  color: 'var(--accent-primary)',
+                  border: '1px solid color-mix(in srgb, var(--accent-primary) 45%, transparent)',
+                  background: 'color-mix(in srgb, var(--accent-primary) 12%, transparent)',
+                }}
+                title="Обрезать пробелы и кавычки, починить ссылки без https://, убрать мусорные символы"
+              >
+                <Sparkles size={11} /> Адаптировать данные
+              </button>
+              <button
+                onClick={() => {
+                  const filled = vars.filter((v) => prompt.vars[v]).length;
+                  if (filled === 0) return;
+                  if (!confirm(`Очистить значения всех переменных (${filled})?`)) return;
+                  clearVars(prompt.id);
+                  pushToast({ type: 'info', message: 'Введённые данные очищены' });
+                }}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors"
+                style={{ color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+                title="Удалить все введённые значения переменных"
+              >
+                <Eraser size={11} /> Очистить данные
+              </button>
+              <button
+                onClick={() => {
+                  pruneVars(prompt.id);
+                  pushToast({ type: 'info', message: 'Неиспользуемые значения удалены' });
+                }}
+                className="rounded-md px-2 py-1 text-[10.5px] transition-colors"
+                style={{ color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}
+                title="Удалить значения переменных, которых нет в тексте (§4.2)"
+              >
+                Очистить лишние
+              </button>
+            </span>
           </div>
           <div className="grid min-w-0 grid-cols-2 gap-2">
             {vars.map((v) => {
@@ -518,6 +569,17 @@ const Editor = () => {
                     className="min-w-0 flex-1 bg-transparent text-[11.5px] outline-none"
                     style={{ color: 'var(--text-primary)' }}
                   />
+                  {defined && (
+                    <button
+                      onClick={() => setVar(prompt.id, v, adaptVariableValue(prompt.vars[v] || ''))}
+                      className="btn-press shrink-0 rounded p-1 transition-colors"
+                      style={{ color: 'var(--accent-primary)' }}
+                      title="Адаптировать это значение (обрезать кавычки/пробелы, починить ссылку)"
+                      aria-label={`Адаптировать значение ${v}`}
+                    >
+                      <Sparkles size={11} />
+                    </button>
+                  )}
                   {!defined && (
                     <span
                       className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-mono"
@@ -530,8 +592,109 @@ const Editor = () => {
               );
             })}
           </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleCopy(true)}
+              title="Скопировать промт с подставленными значениями переменных (⌘⇧C)"
+            >
+              <ClipboardPaste size={12} /> Копировать с данными
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => handleCopy(false)}
+              title="Скопировать чистый шаблон: переменные останутся как {{имя}} (⌘C)"
+            >
+              <ClipboardCopy size={12} /> Копировать шаблон
+            </Button>
+            <span className="ml-auto text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              Заполнено: {vars.filter((v) => prompt.vars[v]).length} из {vars.length}
+            </span>
+          </div>
         </div>
       )}
+
+      {/* История версий: авто-снапшот при первой правке + ручное сохранение */}
+      <div
+        className="glass-chrome border-b px-6 py-3"
+        style={{ borderColor: 'var(--glass-border)' }}
+      >
+        <div className="flex items-center gap-1.5">
+          <History size={12} style={{ color: 'var(--accent-primary)' }} />
+          <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }}>
+            История версий ({promptVersions.length})
+          </span>
+          <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+            · первая правка автоматически сохраняет предыдущее состояние
+          </span>
+          <button
+            onClick={() => {
+              const v = saveVersion(prompt.id);
+              pushToast(
+                v
+                  ? { type: 'success', message: `Сохранена версия ${v.version}` }
+                  : { type: 'info', message: 'Состояние уже сохранено как последняя версия' },
+              );
+            }}
+            className="ml-auto rounded px-2 py-0.5 text-[10px] transition-colors"
+            style={{ color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}
+            title="Сохранить текущий текст как версию"
+          >
+            Сохранить версию
+          </button>
+        </div>
+        {promptVersions.length > 0 && (
+          <div className="mt-2 max-h-36 space-y-1 overflow-y-auto pr-1">
+            {promptVersions.map((v) => (
+              <div
+                key={v.id}
+                className="flex items-center gap-2 rounded-md border px-2.5 py-1.5"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="font-mono text-[11px] font-semibold" style={{ color: 'var(--accent-primary)' }}>
+                  v{v.version}
+                </span>
+                <span className="truncate text-[11px]" style={{ color: 'var(--text-primary)' }}>
+                  {v.note || v.snapshot.title}
+                </span>
+                <span className="shrink-0 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  {formatRelative(v.createdAt)}
+                </span>
+                <span className="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    onClick={() => {
+                      if (!confirm(`Восстановить версию ${v.version}? Текущее состояние будет сохранено как отдельная версия.`)) return;
+                      if (restoreVersion(prompt.id, v.id)) {
+                        setDirty(true);
+                        pushToast({ type: 'success', message: `Восстановлена версия ${v.version}` });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition-colors"
+                    style={{ color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
+                    title="Восстановить этот снимок"
+                  >
+                    <RotateCcw size={10} /> Восстановить
+                  </button>
+                  <button
+                    onClick={() => {
+                      deleteVersion(prompt.id, v.id);
+                      pushToast({ type: 'info', message: `Версия ${v.version} удалена` });
+                    }}
+                    className="rounded px-1 py-0.5 transition-colors"
+                    style={{ color: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }}
+                    title="Удалить версию"
+                    aria-label={`Удалить версию ${v.version}`}
+                  >
+                    <Trash2 size={10} />
+                  </button>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Editor body — min-w-0/min-h-0 не дают контенту растягивать весь layout */}
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -568,7 +731,7 @@ const Editor = () => {
                       placeholder="Переменные вида {{имя}} поддерживаются"
                       className="editor-textarea min-w-0 w-full max-w-full resize-y rounded-md border px-3 py-2.5 outline-none"
                       style={{
-                        background: 'var(--editor-bg)',
+                        background: 'color-mix(in srgb, var(--editor-bg) 56%, transparent)',
                         color: 'var(--editor-text)',
                         borderColor: 'var(--border-subtle)',
                         minHeight: '110px',
@@ -599,7 +762,7 @@ const Editor = () => {
                 aria-label="Текст промпта"
                 className="editor-textarea h-full w-full min-w-0 max-w-full resize-none px-6 py-5 outline-none"
                 style={{
-                  background: 'var(--editor-bg)',
+                  background: 'color-mix(in srgb, var(--editor-bg) 56%, transparent)',
                   color: 'var(--editor-text)',
                   minHeight: '100%',
                   fontSize: editorFontSize,
@@ -623,7 +786,7 @@ const Editor = () => {
                 aria-label="Текст промпта"
                 className="editor-textarea h-full w-full min-w-0 max-w-full resize-none px-6 py-5 outline-none"
                 style={{
-                  background: 'var(--editor-bg)',
+                  background: 'color-mix(in srgb, var(--editor-bg) 56%, transparent)',
                   color: 'var(--editor-text)',
                   minHeight: '100%',
                   fontSize: editorFontSize,
@@ -638,8 +801,8 @@ const Editor = () => {
 
       {/* Editor footer */}
       <footer
-        className="flex items-center justify-between border-t px-6 py-2 text-[10.5px]"
-        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-panel)', color: 'var(--text-muted)' }}
+        className="glass-chrome flex items-center justify-between border-t px-6 py-2 text-[10.5px]"
+        style={{ borderColor: 'var(--glass-border)', color: 'var(--text-muted)' }}
       >
         <div className="flex items-center gap-4">
           <span>
