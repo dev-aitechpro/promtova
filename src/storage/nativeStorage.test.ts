@@ -52,6 +52,20 @@ describe('createDebouncedPersistStorage (object-level)', () => {
     expect(await nativeStorage.getItem('k')).toBeNull();
   });
 
+  it('в Electron пишет объект через мост без JSON.stringify в рендерере', async () => {
+    const set = vi.fn(async () => undefined);
+    const w = window as unknown as { promtova?: unknown };
+    const prev = w.promtova;
+    w.promtova = { stores: { set, get: async () => null } };
+    try {
+      storage.setItem('promtova-state', { state: { a: 5 }, version: 9 } as never);
+      flushPendingWrites();
+      expect(set).toHaveBeenCalledWith('promtova-state', { state: { a: 5 }, version: 9 });
+    } finally {
+      w.promtova = prev;
+    }
+  });
+
   it('getItem читает записанное ранее значение из хранилища', async () => {
     await nativeStorage.setItem('k', JSON.stringify({ state: { a: 7 }, version: 9 }));
     expect(await storage.getItem('k')).toEqual({ state: { a: 7 }, version: 9 });

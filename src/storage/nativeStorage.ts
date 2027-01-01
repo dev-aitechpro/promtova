@@ -89,7 +89,14 @@ export const flushPendingWrites = (name?: string): void => {
     const timer = writeTimers.get(key);
     if (timer) clearTimeout(timer);
     writeTimers.delete(key);
-    void nativeStorage.setItem(key, JSON.stringify(value));
+    // В Electron объект уходит в main-процесс как есть (structured clone по IPC):
+    // JSON.stringify базы на ~90 МБ не блокирует рендерер. В вебе — прежняя строка.
+    const bridge = typeof window !== 'undefined' ? window.promtova?.stores : undefined;
+    if (bridge && typeof bridge.set === 'function') {
+      void bridge.set(key as Parameters<typeof bridge.set>[0], value as unknown as string);
+    } else {
+      void nativeStorage.setItem(key, JSON.stringify(value));
+    }
   };
   if (name) flushOne(name);
   else [...pendingWrites.keys()].forEach(flushOne);
@@ -106,8 +113,10 @@ export const createDebouncedPersistStorage = <S,>(): PersistStorage<S> => ({
   getItem: async (name) => {
     const pending = pendingWrites.get(name);
     if (pending) return pending as StorageValue<S>;
-    const raw = await nativeStorage.getItem(name);
-    return raw ? (JSON.parse(raw) as StorageValue<S>) : null;
+    const raw = (await nativeStorage.getItem(name)) as unknown;
+    if (!raw) return null;
+    // Легаси-формат: строка JSON; новый (Electron): объект как есть
+    return (typeof raw === 'string' ? JSON.parse(raw) : raw) as StorageValue<S>;
   },
   setItem: (name, value) => {
     pendingWrites.set(name, value as StorageValue<unknown>);

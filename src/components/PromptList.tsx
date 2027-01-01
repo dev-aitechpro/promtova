@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, memo } from 'react';
+import { useState, useMemo, useRef, useEffect, useDeferredValue, memo } from 'react';
 import Button from './ui/Button';
 import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
@@ -11,7 +11,8 @@ import type { Prompt } from '../shared/types';
 import { Plus, Star, FileText, X, Check, Zap, ArrowUpDown, Pencil, Type, FolderInput } from 'lucide-react';
 import { copyToClipboard } from '../utils/copy';
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 50;
+const LOAD_STEP = 100;
 
 // Кэш меток времени по объекту промта: сортировка на 6k+ записей не парсит даты в компараторе
 const tsCache = new WeakMap<Prompt, { created: number; updated: number }>();
@@ -56,6 +57,28 @@ const PromptList = () => {
     setVisibleCount(PAGE_SIZE);
   }, [searchQuery, selectedFolderId, activeTagFilters, sortBy]);
   const sortWrapRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef({ visible: PAGE_SIZE, total: 0 });
+  // Бесконечная дозагрузка: sentinel у конца списка подгружает следующую порцию заранее
+  useEffect(() => {
+    const root = scrollRef.current;
+    const el = sentinelRef.current;
+    if (!root || !el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries.some((e) => e.isIntersecting) &&
+          visibleRef.current.visible < visibleRef.current.total
+        ) {
+          setVisibleCount((c) => c + LOAD_STEP);
+        }
+      },
+      { root, rootMargin: '600px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   // Закрытие дропдауна сортировки по клику вне — без полноэкранного overlay,
   // который ранее блокировал клики по редактору
@@ -77,7 +100,10 @@ const PromptList = () => {
   // запросе, кусками по 400 промтов через setTimeout — UI не встаёт колом
   // на первом поиске по базе в тысячи записей. Кэш buildSearchIndex (WeakMap)
   // делает повторные сборки дешёвыми: перенормализовывается только изменённое.
-  const hasQuery = searchQuery.trim().length > 0;
+  // Deferred-запрос: ввод в поле поиска не ждёт пересчёта фильтра — React
+  // обновит список отложенно, когда будет готов; эхо ввода остаётся мгновенным.
+  const deferredQuery = useDeferredValue(searchQuery);
+  const hasQuery = deferredQuery.trim().length > 0;
   const [searchIndex, setSearchIndex] = useState<Array<ReturnType<typeof buildSearchIndex>[number]>>([]);
   useEffect(() => {
     if (!hasQuery) {
@@ -89,7 +115,7 @@ const PromptList = () => {
     let i = 0;
     const step = () => {
       if (cancelled) return;
-      const end = Math.min(prompts.length, i + 20);
+      const end = Math.min(prompts.length, i + 50);
       entries.push(...buildSearchIndex(prompts.slice(i, end)));
       i = end;
       if (i < prompts.length) setTimeout(step, 0);
@@ -105,8 +131,8 @@ const PromptList = () => {
     // Поиск — глобальный по всей базе (папка не ограничивает): ключевые слова
     // из содержания находятся независимо от выбранной папки. Теги-фильтры
     // при этом продолжают действовать.
-    if (searchQuery.trim()) {
-      let res = searchPrompts(searchIndex, searchQuery).map((r) => r.prompt);
+    if (deferredQuery.trim()) {
+      let res = searchPrompts(searchIndex, deferredQuery).map((r) => r.prompt);
       if (activeTagFilters.length > 0) {
         res = res.filter((p) => activeTagFilters.every((t) => p.tags.includes(t)));
       }
@@ -133,7 +159,9 @@ const PromptList = () => {
       res.sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0));
     }
     return res;
-  }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, searchQuery, sortBy]);
+  }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, deferredQuery, sortBy]);
+
+  visibleRef.current = { visible: visibleCount, total: filtered.length };
 
   const footerStats = useMemo(
     () => ({
@@ -241,7 +269,7 @@ const PromptList = () => {
       </div>
 
       {/* List */}
-      <div className="flex-1 overflow-y-auto px-2.5 pb-3">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-2.5 pb-3">
         {filtered.length === 0 ? (
           <div className="mt-12 flex flex-col items-center justify-center px-6 text-center">
             <div
@@ -287,7 +315,7 @@ const PromptList = () => {
             ))}
             {filtered.length > visibleCount && (
               <button
-                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                onClick={() => setVisibleCount((c) => c + LOAD_STEP)}
                 className="btn-press mt-1 rounded-lg border px-3 py-2 text-[11.5px] font-medium transition-colors"
                 style={{
                   borderColor: 'var(--glass-border)',
@@ -300,6 +328,7 @@ const PromptList = () => {
             )}
           </div>
         )}
+        <div ref={sentinelRef} className="h-px" />
       </div>
 
       {/* Footer stats */}

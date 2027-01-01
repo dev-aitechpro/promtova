@@ -96,6 +96,10 @@ const Editor = () => {
         : renderMarkdown(substituteVariables(fullText, prompt?.vars ?? {})),
     [fullText, prompt, editorMode],
   );
+  const wordStats = useMemo(
+    () => ({ words: countWords(fullText), chars: countChars(fullText) }),
+    [fullText],
+  );
 
   const availableTags = useMemo(() => tags.filter((t) => !prompt?.tags.includes(t.name)), [tags, prompt?.tags]);
   const filteredTags = useMemo(() => {
@@ -846,7 +850,7 @@ const Editor = () => {
       >
         <div className="flex items-center gap-4">
           <span>
-            {countWords(fullText)} слов · {countChars(fullText)} симв.
+            {wordStats.words} слов · {wordStats.chars} симв.
           </span>
           <span>·</span>
           <span>{vars.length} переменных</span>
