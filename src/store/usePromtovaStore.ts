@@ -39,7 +39,7 @@ import { seedResources } from './seedResources';
 import { seedPromptSources } from './seedSources';
 import { parsePromptCollection } from '../utils/promptCollection';
 import { mergeSyncedPrompts, COLLECTIONS_FOLDER } from '../utils/promptSync';
-import { fetchGithubFile, parseGithubRepoInput } from '../utils/githubFetch';
+import { fetchGithubFile, fetchGithubTreePrompts, parseGithubRepoInput } from '../utils/githubFetch';
 import { isNewYearSeason } from '../utils/seasonal';
 
 /**
@@ -245,11 +245,25 @@ export const migratePersisted = (
   }
 
   // v8: источники коллекций GitHub + папка «Коллекции GitHub» для синкнутых промтов.
-  const promptSources = Array.isArray(p.promptSources)
+  const parsedSources = Array.isArray(p.promptSources)
     ? (p.promptSources as unknown[])
         .map(normalizePromptSource)
         .filter((s): s is PromptSource => s !== null)
     : seedPromptSources;
+  // v9: многофайловые коллекции переезжают на tree-синк; сброс lastSyncAt
+  // заставляет автосинк при старте перетянуть их целиком.
+  const promptSources =
+    version < 9
+      ? parsedSources.map((s) => {
+          if (s.id === 'src-agency-agents' || s.id === 'src-system-prompts-leaks' || s.id === 'src-l1b3rt4s') {
+            return { ...s, format: 'tree' as const, filePath: s.filePath === 'README.md' ? '' : s.filePath, lastSyncAt: undefined };
+          }
+          if (s.id === 'src-chatgpt-dan') {
+            return { ...s, format: 'details' as const, lastSyncAt: undefined };
+          }
+          return s;
+        })
+      : parsedSources;
   const baseFolders = folders.length ? folders : normalizeFolders(seedFolders);
   const foldersWithCollections =
     version < 8 && !baseFolders.some((f) => f.name === COLLECTIONS_FOLDER)
@@ -687,8 +701,17 @@ export const usePromtovaStore = create<PromtovaState>()(
         if (!src) return { ...zero, error: 'Источник не найден' };
         const now = new Date().toISOString();
         try {
-          const { text } = await fetchGithubFile(src.repo, src.filePath);
-          const fetched = parsePromptCollection(text, src.format);
+          const fetched =
+            src.format === 'tree'
+              ? (
+                  await fetchGithubTreePrompts(src.repo, {
+                    prefix: src.filePath && src.filePath !== 'README.md' ? src.filePath : undefined,
+                  })
+                ).prompts
+              : parsePromptCollection(
+                  (await fetchGithubFile(src.repo, src.filePath)).text,
+                  src.format,
+                );
           if (!fetched.length) throw new Error('В файле не нашлось промтов — проверьте путь и формат');
           let outcome: SyncOutcome = { added: 0, updated: 0, skippedEdited: 0, errors: [] };
           set((st) => {
@@ -1445,7 +1468,7 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 8,
+      version: 9,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
@@ -1460,7 +1483,7 @@ export const usePromtovaStore = create<PromtovaState>()(
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги), v6→v7 (команды), v7→v8 (источники коллекций). */
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги), v6→v7 (команды), v7→v8 (источники), v8→v9 (tree-синк). */
       migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {

@@ -111,6 +111,48 @@ describe('миграция «Склада» v4→v5', () => {
     expect(r.commands.some((c) => c.command === '/init')).toBe(true);
   });
 
+  it('миграция v8→v9 переводит сид-источники на tree/details и сбрасывает lastSyncAt', () => {
+    const migrated = migratePersisted(
+      {
+        prompts: [prompt()],
+        folders: [folder()],
+        promptSources: [
+          {
+            id: 'src-agency-agents',
+            name: 'Agency Agents',
+            repo: 'msitarzewski/agency-agents',
+            url: 'https://github.com/msitarzewski/agency-agents',
+            filePath: 'README.md',
+            format: 'sections',
+            category: 'Агенты',
+            enabled: true,
+            createdAt: '2026-09-01T00:00:00Z',
+            lastSyncAt: '2026-12-20T00:00:00Z',
+          },
+          {
+            id: 'custom-1',
+            name: 'Мой источник',
+            repo: 'me/mine',
+            url: 'https://github.com/me/mine',
+            filePath: 'prompts.md',
+            format: 'sections',
+            category: '',
+            enabled: true,
+            createdAt: '2026-09-01T00:00:00Z',
+          },
+        ],
+      },
+      8,
+    );
+    const agency = migrated.promptSources.find((s) => s.id === 'src-agency-agents')!;
+    expect(agency.format).toBe('tree');
+    expect(agency.filePath).toBe('');
+    expect(agency.lastSyncAt).toBeUndefined();
+    const custom = migrated.promptSources.find((s) => s.id === 'custom-1')!;
+    expect(custom.format).toBe('sections');
+    expect(custom.filePath).toBe('prompts.md');
+  });
+
   it('битые записи «Склада» отфильтровываются, валидные проходят', () => {
     // версия 6: без домёржа сидов — чистая проверка нормализации
     const migrated = migratePersisted(

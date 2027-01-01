@@ -17,6 +17,8 @@ const FORMAT_LABELS: Record<PromptCollectionFormat, string> = {
   table: 'Таблица',
   sections: 'Секции',
   codeblocks: 'Код-блоки',
+  details: 'details-блоки',
+  tree: 'Всё дерево репо',
 };
 
 const inputStyle: React.CSSProperties = {

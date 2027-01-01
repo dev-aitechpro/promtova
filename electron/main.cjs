@@ -165,6 +165,21 @@ app.whenReady().then(async () => {
     }
   });
 
+  // GitHub API (дерево репозитория для tree-синка коллекций): только /repos/*,
+  // хост фиксирован на api.github.com, путь от renderer не может увести наружу.
+  ipcMain.handle('github:apiGet', async (_event, path) => {
+    try {
+      const p = String(path || '');
+      if (!p.startsWith('/repos/') || p.includes('..') || p.includes('://')) {
+        return { ok: false, error: 'Недопустимый путь API' };
+      }
+      const text = await fetchText(`https://api.github.com${p}`);
+      return { ok: true, text };
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || String(error) };
+    }
+  });
+
   // Каталог промтов из репозитория. Скачиваем в main-процессе: renderer не может
   // fetch за пределы CSP ('connect-src self'), а main не ограничен.
   ipcMain.handle('catalog:fetch', async () => {

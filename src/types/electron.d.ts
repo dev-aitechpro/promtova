@@ -81,6 +81,8 @@ export interface NativeGithubApi {
   fetchReadme(url: string): Promise<GithubReadmeResult>;
   /** Скачивает произвольный текстовый файл репозитория (коллекции промтов) через main. */
   fetchText(url: string): Promise<GithubReadmeResult>;
+  /** GET api.github.com по пути вида /repos/{owner}/{repo}/... через main. */
+  apiGet?(path: string): Promise<GithubReadmeResult>;
 }
 
 export interface PromtovaApi {

@@ -37,8 +37,15 @@ export const mergeSyncedPrompts = (
   now: string,
 ): SyncMergeResult => {
   const byExtId = new Map<string, Prompt>();
+  const bySlugSuffix = new Map<string, Prompt>();
   for (const p of existing) {
-    if (p.source && p.source.sourceId === source.id) byExtId.set(p.source.externalId, p);
+    if (p.source && p.source.sourceId === source.id) {
+      byExtId.set(p.source.externalId, p);
+      // Легаси (до tree-формата): externalId был голым слагом без префикса пути —
+      // матчим по суффиксу, чтобы не плодить дубли при переходе на tree.
+      const slug = p.source.externalId.split('::').pop() || p.source.externalId;
+      if (!bySlugSuffix.has(slug)) bySlugSuffix.set(slug, p);
+    }
   }
 
   const tagsFor = (extra: string[] = []): string[] => {
@@ -53,7 +60,9 @@ export const mergeSyncedPrompts = (
   const result = [...existing];
 
   for (const f of fetched) {
-    const current = byExtId.get(f.externalId);
+    const current =
+      byExtId.get(f.externalId) ??
+      bySlugSuffix.get(f.externalId.split('::').pop() || f.externalId);
     const newHash = hashOf(f.title, f.content);
     if (!current) {
       const fresh: Prompt = {
@@ -85,6 +94,17 @@ export const mergeSyncedPrompts = (
     }
     // уже есть в базе
     if (current.source && current.source.contentHash === newHash && current.title === f.title && current.content === f.content) {
+      // неизменён контентом; заодно мигрируем externalId на новый (с префиксом пути в tree)
+      if (current.source.externalId !== f.externalId) {
+        const idx = result.findIndex((p) => p.id === current.id);
+        if (idx >= 0) {
+          result[idx] = {
+            ...current,
+            source: { ...current.source, externalId: f.externalId, syncedAt: now },
+          };
+          byExtId.set(f.externalId, result[idx]);
+        }
+      }
       unchanged++;
       continue;
     }
@@ -103,7 +123,7 @@ export const mergeSyncedPrompts = (
       path: `${COLLECTIONS_FOLDER}/${f.title}`,
       tags: tagsFor(current.tags),
       updatedAt: now,
-      source: { ...current.source!, contentHash: newHash, syncedAt: now },
+      source: { ...current.source!, externalId: f.externalId, contentHash: newHash, syncedAt: now },
     };
     if (idx >= 0) result[idx] = updatedPrompt;
     updated++;

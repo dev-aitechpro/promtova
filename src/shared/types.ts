@@ -38,8 +38,8 @@ export interface Prompt {
   source?: PromptSourceRef;
 }
 
-/** Формат файла внешней коллекции промтов. */
-export type PromptCollectionFormat = 'auto' | 'csv' | 'table' | 'sections' | 'codeblocks';
+/** Формат внешней коллекции: один файл (csv/table/sections/codeblocks/details) или всё дерево репозитория (tree). */
+export type PromptCollectionFormat = 'auto' | 'csv' | 'table' | 'sections' | 'codeblocks' | 'details' | 'tree';
 
 /** Ссылка промта на внешнюю запись коллекции — ключ дедупа и защиты правок при синке. */
 export interface PromptSourceRef {

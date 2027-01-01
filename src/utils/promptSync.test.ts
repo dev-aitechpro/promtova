@@ -50,6 +50,19 @@ describe('mergeSyncedPrompts', () => {
     expect(r.prompts.find((p) => p.source?.externalId === 'chef')?.content).toBe(upstreamV2[1].content);
   });
 
+  it('легаси externalId без префикса пути матчится с tree-версией без дублей', () => {
+    const first = mergeSyncedPrompts([], source, fetched, NOW).prompts;
+    const treeFetched = fetched.map((f) => ({
+      ...f,
+      externalId: `dir/file-${f.externalId}.md::${f.externalId}`,
+    }));
+    const r = mergeSyncedPrompts(first, source, treeFetched, NOW);
+    expect(r.added).toBe(0);
+    expect(r.prompts).toHaveLength(2);
+    // identity мигрировала на новый externalId
+    expect(r.prompts[0].source?.externalId).toBe('dir/file-doctor.md::doctor');
+  });
+
   it('повторный синк без изменений — unchanged, дублей нет', () => {
     const first = mergeSyncedPrompts([], source, fetched, NOW).prompts;
     const r = mergeSyncedPrompts(first, source, fetched, NOW);

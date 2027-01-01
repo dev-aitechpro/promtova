@@ -174,6 +174,84 @@ const parseCodeblockPrompts = (text: string): FetchedPrompt[] => {
   return out;
 };
 
+// ---------- <details><summary> блоки (ChatGPT_DAN и подобные README) ----------
+const decodeEntities = (s: string): string =>
+  s
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+
+const stripHtml = (s: string): string =>
+  decodeEntities(
+    s
+      .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n'),
+  ).trim();
+
+const parseDetailsPrompts = (text: string): FetchedPrompt[] => {
+  const out: FetchedPrompt[] = [];
+  const re = /<summary[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)(?=<details[\s>]|$)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const title = stripMd(stripHtml(m[1])).slice(0, 120);
+    const content = stripHtml(m[2]).trim();
+    if (!title || content.length < MIN_CONTENT) continue;
+    out.push({ externalId: slugifyExternalId(title), title, content });
+  }
+  return out;
+};
+
+// ---------- Файл целиком как промт (tree-режим и фолбэк секций) ----------
+const titleFromFileName = (path: string): string => {
+  const base = path.split('/').pop()?.replace(/\.(md|markdown|txt|csv)$/i, '') || 'Промт';
+  return base
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const frontmatterField = (text: string, field: string): string => {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return '';
+  const f = m[1].match(new RegExp(`^${field}:\\s*(.+)$`, 'm'));
+  return f ? f[1].trim().replace(/^["']|["']$/g, '') : '';
+};
+
+const stripFrontmatter = (text: string): string => text.replace(/^---\n[\s\S]*?\n---\n?/, '').trim();
+
+/**
+ * Один файл дерева → один промт целиком (персоны агентов, фрагменты системных
+ * промтов — единица коллекции именно файл). externalId с префиксом пути —
+ * коллизий между файлами нет. CSV внутри дерева остаётся постраничным.
+ */
+export const parseTreeFilePrompts = (filePath: string, text: string): FetchedPrompt[] => {
+  const prefix = (p: FetchedPrompt): FetchedPrompt => ({
+    ...p,
+    externalId: `${filePath}::${p.externalId}`,
+  });
+  if (/\.csv$/i.test(filePath)) return parseCsvPrompts(text).map(prefix);
+  const body = stripFrontmatter(text);
+  const title =
+    frontmatterField(text, 'name') ||
+    frontmatterField(text, 'title') ||
+    stripMd(body.match(/^#\s+(.+)$/m)?.[1] || '') ||
+    titleFromFileName(filePath);
+  if (!body) return [];
+  return [
+    prefix({
+      externalId: slugifyExternalId(title),
+      title: title.slice(0, 120),
+      content: body,
+    }),
+  ];
+};
+
 const dedupe = (items: FetchedPrompt[]): FetchedPrompt[] => {
   const seen = new Set<string>();
   const out: FetchedPrompt[] = [];
@@ -193,7 +271,13 @@ export const parsePromptCollection = (
   if (format === 'table') return dedupe(parseTablePrompts(text));
   if (format === 'sections') return dedupe(parseSectionPrompts(text));
   if (format === 'codeblocks') return dedupe(parseCodeblockPrompts(text));
-  // auto
+  if (format === 'details') return dedupe(parseDetailsPrompts(text));
+  if (format === 'tree') return dedupe(parseSectionPrompts(text)); // tree обрабатывается пофайлово в синке
+  // auto: details-блоки (DAN) распознаём раньше секций
+  if ((text.match(/<summary[\s>]/gi) || []).length >= 2) {
+    const details = parseDetailsPrompts(text);
+    if (details.length >= 2) return details;
+  }
   const headerCsv = /^\s*"?act"?\s*,/im.test(text);
   if (headerCsv || (text.match(/,/g) || []).length > 200 && /prompt/i.test(text.slice(0, 300))) {
     const csv = parseCsvPrompts(text);
