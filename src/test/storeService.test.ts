@@ -72,6 +72,35 @@ describe('storeService — обёртка над electron-store (§2.2, §5.4)',
     expect(store.data['promtova-theme']).toBeUndefined();
   });
 
+  it('set принимает готовый объект (object-level persist из renderer)', () => {
+    const store = makeStore();
+    const s = createStoreService(store);
+    expect(s.set('promtova-state', { state: { x: 2 }, version: 9 })).toBe(true);
+    expect(store.data['promtova-state']).toEqual({ state: { x: 2 }, version: 9 });
+  });
+
+  it('раздельное хранение: promtova-state пишется в dataStore, тема — в основной', () => {
+    const main = makeStore();
+    const data = makeStore();
+    const s = createStoreService(main, data);
+    expect(s.set('promtova-state', { state: { big: true }, version: 9 })).toBe(true);
+    expect(s.set('promtova-theme', { state: { t: 1 }, version: 1 })).toBe(true);
+    expect(data.data['promtova-state']).toEqual({ state: { big: true }, version: 9 });
+    expect(main.data['promtova-state']).toBeUndefined();
+    expect(main.data['promtova-theme']).toEqual({ state: { t: 1 }, version: 1 });
+    expect(data.data['promtova-theme']).toBeUndefined();
+    // get читает из нужного стора и возвращает JSON-строку
+    expect(JSON.parse(s.get('promtova-state') as string)).toEqual({ state: { big: true }, version: 9 });
+    // remove бьёт по нужному стору
+    expect(s.remove('promtova-state')).toBe(true);
+    expect(data.data['promtova-state']).toBeUndefined();
+  });
+
+  it('get возвращает строку как есть, если в сторе лежит строка (легаси)', () => {
+    const s = createStoreService(makeStore({ 'promtova-state': '{"state":{"a":1},"version":9}' }));
+    expect(s.get('promtova-state')).toBe('{"state":{"a":1},"version":9}');
+  });
+
   it('get/set/remove отклоняют ключи вне STORE_KEYS', () => {
     const s = createStoreService(makeStore());
     expect(s.get('random' as 'promtova-state')).toBeNull();

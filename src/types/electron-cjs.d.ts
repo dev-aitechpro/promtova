@@ -4,13 +4,20 @@
 
 declare module '*/electron/storeService.cjs' {
   export const STORE_KEYS: string[];
-  export function createStoreService(store: {
-    get(key: string): unknown;
-    set(key: string, value: unknown): void;
-    delete(key: string): void;
-  }): {
+  export function createStoreService(
+    store: {
+      get(key: string): unknown;
+      set(key: string, value: unknown): void;
+      delete(key: string): void;
+    },
+    dataStore?: {
+      get(key: string): unknown;
+      set(key: string, value: unknown): void;
+      delete(key: string): void;
+    },
+  ): {
     get(key: string): string | null;
-    set(key: string, value: string): boolean;
+    set(key: string, value: unknown): boolean;
     remove(key: string): boolean;
   };
   export function createStore(): unknown;

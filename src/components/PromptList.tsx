@@ -11,8 +11,11 @@ import type { Prompt } from '../shared/types';
 import { Plus, Star, FileText, X, Check, Zap, ArrowUpDown, Pencil, Type, FolderInput } from 'lucide-react';
 import { copyToClipboard } from '../utils/copy';
 
-const PAGE_SIZE = 50;
-const LOAD_STEP = 100;
+// Виртуализация списка: рендерятся только карточки в окне±overscan,
+// высоты измеряются с рендера и кешируются по id промта.
+const EST_CARD_H = 148;
+const CARD_GAP = 6;
+const OVERSCAN_PX = 500;
 
 // Кэш меток времени по объекту промта: сортировка на 6k+ записей не парсит даты в компараторе
 const tsCache = new WeakMap<Prompt, { created: number; updated: number }>();
@@ -51,34 +54,21 @@ const PromptList = () => {
     })),
   );
   const [sortOpen, setSortOpen] = useState(false);
-  // Порционный рендер: большие синкнутые коллекции (1000+ промтов) не подвешивают UI
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [searchQuery, selectedFolderId, activeTagFilters, sortBy]);
   const sortWrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const visibleRef = useRef({ visible: PAGE_SIZE, total: 0 });
-  // Бесконечная дозагрузка: sentinel у конца списка подгружает следующую порцию заранее
-  useEffect(() => {
-    const root = scrollRef.current;
-    const el = sentinelRef.current;
-    if (!root || !el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (
-          entries.some((e) => e.isIntersecting) &&
-          visibleRef.current.visible < visibleRef.current.total
-        ) {
-          setVisibleCount((c) => c + LOAD_STEP);
-        }
-      },
-      { root, rootMargin: '600px' },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
+  const heightsRef = useRef(new Map<string, number>());
+  const scrollRafRef = useRef<number | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportH, setViewportH] = useState(800);
+  const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      setScrollTop(el.scrollTop);
+      setViewportH(el.clientHeight);
+    });
+  };
 
   // Закрытие дропдауна сортировки по клику вне — без полноэкранного overlay,
   // который ранее блокировал клики по редактору
@@ -104,6 +94,11 @@ const PromptList = () => {
   // обновит список отложенно, когда будет готов; эхо ввода остаётся мгновенным.
   const deferredQuery = useDeferredValue(searchQuery);
   const hasQuery = deferredQuery.trim().length > 0;
+  // Сброс прокрутки при смене фильтра/поиска — окно виртуализации начинается сверху
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    setScrollTop(0);
+  }, [deferredQuery, selectedFolderId, activeTagFilters, sortBy]);
   const [searchIndex, setSearchIndex] = useState<Array<ReturnType<typeof buildSearchIndex>[number]>>([]);
   useEffect(() => {
     if (!hasQuery) {
@@ -161,7 +156,21 @@ const PromptList = () => {
     return res;
   }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, deferredQuery, sortBy]);
 
-  visibleRef.current = { visible: visibleCount, total: filtered.length };
+  // Виртуальное окно: смещения и суммарная высота по измеренным высотам (фолбэк — оценка)
+  const windowed = useMemo(() => {
+    const heights = filtered.map((p) => (heightsRef.current.get(p.id) ?? EST_CARD_H) + CARD_GAP);
+    const offsets = new Array<number>(filtered.length + 1);
+    offsets[0] = 0;
+    for (let i = 0; i < filtered.length; i++) offsets[i + 1] = offsets[i] + heights[i];
+    const total = offsets[filtered.length];
+    const viewTop = Math.max(0, scrollTop - OVERSCAN_PX);
+    let start = 0;
+    while (start < filtered.length && offsets[start + 1] <= viewTop) start++;
+    const viewBottom = scrollTop + viewportH + OVERSCAN_PX;
+    let end = start;
+    while (end < filtered.length && offsets[end] < viewBottom) end++;
+    return { start, end, total, offsets };
+  }, [filtered, scrollTop, viewportH]);
 
   const footerStats = useMemo(
     () => ({
@@ -269,7 +278,7 @@ const PromptList = () => {
       </div>
 
       {/* List */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-2.5 pb-3">
+      <div ref={scrollRef} onScroll={onListScroll} className="flex-1 overflow-y-auto px-2.5 pb-3">
         {filtered.length === 0 ? (
           <div className="mt-12 flex flex-col items-center justify-center px-6 text-center">
             <div
@@ -309,26 +318,29 @@ const PromptList = () => {
             )}
           </div>
         ) : (
-          <div className="flex flex-col gap-1.5">
-            {filtered.slice(0, visibleCount).map((p, i) => (
-              <PromptCard key={p.id} prompt={p} index={i} active={selectedPromptId === p.id} />
-            ))}
-            {filtered.length > visibleCount && (
-              <button
-                onClick={() => setVisibleCount((c) => c + LOAD_STEP)}
-                className="btn-press mt-1 rounded-lg border px-3 py-2 text-[11.5px] font-medium transition-colors"
-                style={{
-                  borderColor: 'var(--glass-border)',
-                  color: 'var(--text-secondary)',
-                  background: 'var(--glass-elevated)',
-                }}
-              >
-                Показать ещё · осталось {filtered.length - visibleCount} из {filtered.length}
-              </button>
-            )}
+          <div className="relative" style={{ height: windowed.total }}>
+            {filtered.slice(windowed.start, windowed.end).map((p, i) => {
+              const idx = windowed.start + i;
+              return (
+                <div
+                  key={p.id}
+                  ref={(el) => {
+                    if (el) {
+                      const h = el.offsetHeight;
+                      if (h && heightsRef.current.get(p.id) !== h - CARD_GAP) {
+                        heightsRef.current.set(p.id, h - CARD_GAP);
+                      }
+                    }
+                  }}
+                  className="absolute left-0 right-0"
+                  style={{ top: windowed.offsets[idx] }}
+                >
+                  <PromptCard prompt={p} index={idx} active={selectedPromptId === p.id} />
+                </div>
+              );
+            })}
           </div>
         )}
-        <div ref={sentinelRef} className="h-px" />
       </div>
 
       {/* Footer stats */}
