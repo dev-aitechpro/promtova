@@ -4,18 +4,21 @@ import { IconButton } from './ui/Button';
 import { usePromtovaStore, useUIStore } from '../store/usePromtovaStore';
 import { useShallow } from 'zustand/react/shallow';
 import { extractVariables, formatRelative, getPromptText } from '../utils/promtova';
-import { buildSearchIndex, searchPrompts } from '../utils/promptSearch';
+import { buildSearchEntry, searchPrompts, type SearchEntry } from '../utils/promptSearch';
 import { folderNameById, folderPath } from '../utils/folders';
-import { PromptTitle } from './ui/PromptTitle';
 import type { Prompt } from '../shared/types';
 import { Plus, Star, FileText, X, Check, Zap, ArrowUpDown, Pencil, Type, FolderInput } from 'lucide-react';
 import { copyToClipboard } from '../utils/copy';
 
-// Виртуализация списка: рендерятся только карточки в окне±overscan,
-// высоты измеряются с рендера и кешируются по id промта.
-const EST_CARD_H = 148;
+// Виртуализация списка: все карточки одной фиксированной высоты (CSS h-full),
+// поэтому смещения считаются арифметикой без измерения DOM. Раньше высоты
+// измерялись ref-колбэком и кешировались в Map, но пересчёт окна не зависел от
+// них: карточки (146-185 px при оценке 148) наезжали друг на друга на 30+ px,
+// а ref-колбэк на каждом рендере делал принудительный reflow.
+const CARD_HEIGHT = 164;
 const CARD_GAP = 6;
-const OVERSCAN_PX = 500;
+const ROW_STRIDE = CARD_HEIGHT + CARD_GAP;
+const OVERSCAN_ROWS = 5;
 
 // Кэш меток времени по объекту промта: сортировка на 6k+ записей не парсит даты в компараторе
 const tsCache = new WeakMap<Prompt, { created: number; updated: number }>();
@@ -56,10 +59,13 @@ const PromptList = () => {
   const [sortOpen, setSortOpen] = useState(false);
   const sortWrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const heightsRef = useRef(new Map<string, number>());
   const scrollRafRef = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportH, setViewportH] = useState(800);
+  // Список не обязан пересчитываться на каждое нажатие в редакторе: обновление
+  // приходит отложенно (React успевает отрисовать ввод в textarea), а сам
+  // пересчёт/сортировка 6k промтов не блокирует печатание.
+  const deferredPrompts = useDeferredValue(prompts);
   const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     if (scrollRafRef.current !== null) return;
@@ -69,6 +75,17 @@ const PromptList = () => {
       setViewportH(el.clientHeight);
     });
   };
+  // Высота области списка меняется при ресайзе окна/панелей — окно
+  // виртуализации должно знать актуальную высоту, а не только при скролле.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (el.clientHeight > 0) setViewportH(el.clientHeight);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Закрытие дропдауна сортировки по клику вне — без полноэкранного overlay,
   // который ранее блокировал клики по редактору
@@ -86,10 +103,6 @@ const PromptList = () => {
     };
   }, [sortOpen]);
 
-  // Поисковый индекс — ленивый и чанкованный: строится только при непустом
-  // запросе, кусками по 400 промтов через setTimeout — UI не встаёт колом
-  // на первом поиске по базе в тысячи записей. Кэш buildSearchIndex (WeakMap)
-  // делает повторные сборки дешёвыми: перенормализовывается только изменённое.
   // Deferred-запрос: ввод в поле поиска не ждёт пересчёта фильтра — React
   // обновит список отложенно, когда будет готов; эхо ввода остаётся мгновенным.
   const deferredQuery = useDeferredValue(searchQuery);
@@ -99,28 +112,124 @@ const PromptList = () => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     setScrollTop(0);
   }, [deferredQuery, selectedFolderId, activeTagFilters, sortBy]);
-  const [searchIndex, setSearchIndex] = useState<Array<ReturnType<typeof buildSearchIndex>[number]>>([]);
+  // Индекс строится один раз на версию базы и переиспользуется: очистка строки
+  // поиска его больше не выбрасывает (раньше повторный ввод заново гонял 123
+  // таймера по 50 промтов ≈ 0.6 с). Прогрев идёт в простое после старта, чтобы
+  // первый поиск был мгновенным; если пользователь начал искать раньше —
+  // сборка продолжается приоритетно кусками по ~8 мс без длинных задач.
+  type IndexState = {
+    prompts: typeof deferredPrompts;
+    entries: SearchEntry[];
+    next: number;
+    complete: boolean;
+  };
+  const indexRef = useRef<IndexState | null>(null);
+  const [searchIndex, setSearchIndex] = useState<SearchEntry[]>([]);
   useEffect(() => {
-    if (!hasQuery) {
-      setSearchIndex([]);
+    const current = indexRef.current;
+    // База изменилась, но поиск не активен, а индекс уже был готов: не
+    // пересобираем на каждую букву в редакторе — сделаем это при первом запросе.
+    if (!hasQuery && current?.complete && current.prompts !== deferredPrompts) return;
+    let st = current;
+    if (!st || st.prompts !== deferredPrompts) {
+      if (current) setSearchIndex([]);
+      st = { prompts: deferredPrompts, entries: [], next: 0, complete: false };
+      indexRef.current = st;
+    }
+    if (st.complete) {
+      setSearchIndex(st.entries);
       return;
     }
     let cancelled = false;
-    const entries: Array<ReturnType<typeof buildSearchIndex>[number]> = [];
-    let i = 0;
-    const step = () => {
-      if (cancelled) return;
-      const end = Math.min(prompts.length, i + 50);
-      entries.push(...buildSearchIndex(prompts.slice(i, end)));
-      i = end;
-      if (i < prompts.length) setTimeout(step, 0);
-      else setSearchIndex(entries);
+    let idleId: number | null = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let channel: MessageChannel | null = null;
+    const state = st;
+
+    const done = (): boolean => {
+      if (state.next >= state.prompts.length) {
+        state.complete = true;
+        setSearchIndex(state.entries);
+        return true;
+      }
+      return false;
     };
-    step();
+    const fastSlice = () => {
+      if (cancelled) return;
+      const start = performance.now();
+      while (state.next < state.prompts.length) {
+        state.entries.push(buildSearchEntry(state.prompts[state.next++]));
+        // Проверяем время после каждого промта: в базе есть кластеры
+        // подряд идущих гигантских системных промтов (по 0.5–1.4 МБ),
+        // и шаг «раз в 16» давал длинные задачи на 150–250 мс.
+        if (performance.now() - start >= 8) break;
+      }
+      if (done()) return;
+      channel = new MessageChannel();
+      channel.port1.onmessage = () => {
+        channel?.port1.close();
+        channel = null;
+        fastSlice();
+      };
+      channel.port2.postMessage(null);
+    };
+    const scheduleIdle = () => {
+      if (cancelled) return;
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(idleSlice, { timeout: 600 });
+      } else {
+        timerId = setTimeout(() => {
+          if (cancelled) return;
+          const start = performance.now();
+          while (state.next < state.prompts.length) {
+            state.entries.push(buildSearchEntry(state.prompts[state.next++]));
+            if (performance.now() - start >= 6) break;
+          }
+          if (!done()) scheduleIdle();
+        }, 0);
+      }
+    };
+    const idleSlice = (deadline: IdleDeadline) => {
+      if (cancelled) return;
+      // Хотя бы один промт за срез: большие промты (~1 МБ) нормализуются ~20 мс,
+      // это всё равно короче порога длинной задачи (50 мс).
+      while (state.next < state.prompts.length) {
+        state.entries.push(buildSearchEntry(state.prompts[state.next++]));
+        if (deadline.timeRemaining() <= 1) break;
+      }
+      if (!done()) scheduleIdle();
+    };
+
+    // Сначала пробуем добрать кэшированные записи синхронно (после правки
+    // одного промта пересборка 6k записей занимает пару миллисекунд).
+    const startSync = performance.now();
+    while (state.next < state.prompts.length) {
+      state.entries.push(buildSearchEntry(state.prompts[state.next++]));
+      if (performance.now() - startSync >= 8) break;
+    }
+    if (!done()) {
+      if (hasQuery) fastSlice();
+      else scheduleIdle();
+    }
     return () => {
       cancelled = true;
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
+      if (channel) {
+        channel.port1.close();
+        channel.port2.close();
+        channel = null;
+      }
     };
-  }, [prompts, hasQuery]);
+  }, [deferredPrompts, hasQuery]);
+
+  // Пока индекс не готов, пустой список — это не «ничего не найдено»:
+  // показываем «Готовим поиск…», чтобы ожидание первого холодного поиска
+  // не выглядело как ошибка/пустой результат.
+  const searchPending =
+    hasQuery && !(indexRef.current?.complete && indexRef.current.prompts === deferredPrompts);
 
   const filtered = useMemo(() => {
     // Поиск — глобальный по всей базе (папка не ограничивает): ключевые слова
@@ -133,7 +242,7 @@ const PromptList = () => {
       }
       return res;
     }
-    let res = prompts;
+    let res = deferredPrompts;
     if (selectedFolderId === 'starred') res = res.filter((p) => p.starred);
     else if (selectedFolderId !== 'all') {
       const name = folderNameById(folders, selectedFolderId);
@@ -154,30 +263,27 @@ const PromptList = () => {
       res.sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0));
     }
     return res;
-  }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, deferredQuery, sortBy]);
+  }, [deferredPrompts, searchIndex, folders, selectedFolderId, activeTagFilters, deferredQuery, sortBy]);
 
-  // Виртуальное окно: смещения и суммарная высота по измеренным высотам (фолбэк — оценка)
+  // Виртуальное окно: фиксированный шаг строки — O(1), без обхода всей базы
+  // и без измерений DOM на каждом рендере.
   const windowed = useMemo(() => {
-    const heights = filtered.map((p) => (heightsRef.current.get(p.id) ?? EST_CARD_H) + CARD_GAP);
-    const offsets = new Array<number>(filtered.length + 1);
-    offsets[0] = 0;
-    for (let i = 0; i < filtered.length; i++) offsets[i + 1] = offsets[i] + heights[i];
-    const total = offsets[filtered.length];
-    const viewTop = Math.max(0, scrollTop - OVERSCAN_PX);
-    let start = 0;
-    while (start < filtered.length && offsets[start + 1] <= viewTop) start++;
-    const viewBottom = scrollTop + viewportH + OVERSCAN_PX;
-    let end = start;
-    while (end < filtered.length && offsets[end] < viewBottom) end++;
-    return { start, end, total, offsets };
+    if (filtered.length === 0) return { start: 0, end: 0, total: 0 };
+    const first = Math.floor(scrollTop / ROW_STRIDE);
+    const start = Math.max(0, first - OVERSCAN_ROWS);
+    const end = Math.min(
+      filtered.length,
+      Math.ceil((scrollTop + viewportH) / ROW_STRIDE) + OVERSCAN_ROWS,
+    );
+    return { start, end, total: filtered.length * ROW_STRIDE };
   }, [filtered, scrollTop, viewportH]);
 
   const footerStats = useMemo(
     () => ({
-      starred: prompts.reduce((acc, p) => acc + (p.starred ? 1 : 0), 0),
-      copies: prompts.reduce((acc, p) => acc + p.usageCount, 0),
+      starred: deferredPrompts.reduce((acc, p) => acc + (p.starred ? 1 : 0), 0),
+      copies: deferredPrompts.reduce((acc, p) => acc + p.usageCount, 0),
     }),
-    [prompts],
+    [deferredPrompts],
   );
 
   const folderTitle = searchQuery.trim()
@@ -205,7 +311,9 @@ const PromptList = () => {
               {folderTitle}
             </h2>
             <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              {filtered.length} {filtered.length === 1 ? 'промпт' : filtered.length < 5 ? 'промпта' : 'промптов'}
+              {searchPending
+                ? 'Готовим поиск…'
+                : `${filtered.length} ${filtered.length === 1 ? 'промпт' : filtered.length < 5 ? 'промпта' : 'промптов'}`}
             </p>
           </div>
           <div className="relative" ref={sortWrapRef}>
@@ -291,12 +399,18 @@ const PromptList = () => {
               <FileText size={22} style={{ color: 'var(--accent-primary)' }} />
             </div>
             <p className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {searchQuery || activeTagFilters.length > 0 ? 'Ничего не найдено' : 'Список пуст'}
+              {searchPending
+                ? 'Готовим поиск…'
+                : searchQuery || activeTagFilters.length > 0
+                  ? 'Ничего не найдено'
+                  : 'Список пуст'}
             </p>
             <p className="mt-1.5 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-              {searchQuery || activeTagFilters.length > 0
-                ? 'Попробуйте изменить запрос или фильтры'
-                : 'Создайте свой первый промпт, чтобы начать'}
+              {searchPending
+                ? 'Индекс по всей базе строится один раз, дальше поиск мгновенный'
+                : searchQuery || activeTagFilters.length > 0
+                  ? 'Попробуйте изменить запрос или фильтры'
+                  : 'Создайте свой первый промпт, чтобы начать'}
             </p>
             {!searchQuery && activeTagFilters.length === 0 && (
               <Button
@@ -324,18 +438,10 @@ const PromptList = () => {
               return (
                 <div
                   key={p.id}
-                  ref={(el) => {
-                    if (el) {
-                      const h = el.offsetHeight;
-                      if (h && heightsRef.current.get(p.id) !== h - CARD_GAP) {
-                        heightsRef.current.set(p.id, h - CARD_GAP);
-                      }
-                    }
-                  }}
                   className="absolute left-0 right-0"
-                  style={{ top: windowed.offsets[idx] }}
+                  style={{ top: idx * ROW_STRIDE, height: CARD_HEIGHT }}
                 >
-                  <PromptCard prompt={p} index={idx} active={selectedPromptId === p.id} />
+                  <PromptCard prompt={p} active={selectedPromptId === p.id} />
                 </div>
               );
             })}
@@ -364,19 +470,18 @@ const PromptList = () => {
 // memo: карточки перерисовываются только когда изменился их промпт или активность.
 // Действия берём из getState() внутри, чтобы не тащить нестабильные колбэки сверху.
 const PromptCard = memo(
-  ({ prompt, active, index = 0 }: { prompt: Prompt; active: boolean; index?: number }) => {
+  ({ prompt, active }: { prompt: Prompt; active: boolean }) => {
     const vars = useMemo(() => extractVariables(getPromptText(prompt)), [prompt]);
     return (
       <div
         onClick={() => usePromtovaStore.getState().selectPrompt(prompt.id)}
-      className="prompt-card animate-card-in group relative cursor-pointer rounded-xl border p-3"
+      className="prompt-card group relative box-border flex h-full flex-col overflow-hidden rounded-xl border p-3"
       style={{
         background: active
           ? 'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 24%, transparent), color-mix(in srgb, var(--bg-elevated) 62%, transparent))'
           : 'color-mix(in srgb, var(--bg-elevated) 46%, transparent)',
         borderColor: active ? 'color-mix(in srgb, var(--accent-primary) 55%, transparent)' : 'var(--glass-border)',
         boxShadow: active ? 'var(--accent-glow)' : undefined,
-        animationDelay: `${Math.min(index, 10) * 35}ms`,
       }}
       onMouseEnter={(e) => {
         if (!active) {
@@ -395,13 +500,14 @@ const PromptCard = memo(
         }
       }}
     >
-      <div className="flex items-start justify-between gap-2">
-        <PromptTitle
+      <div className="flex h-10 shrink-0 items-start justify-between gap-2 overflow-hidden">
+        <span
           title={prompt.title}
-          maxLines={2}
-          className="flex-1 text-[13px] font-semibold"
+          className="prompt-title line-clamp-2 min-w-0 flex-1 break-words text-[13px] font-semibold leading-5"
           style={{ color: active ? 'var(--accent-primary)' : 'var(--text-primary)' }}
-        />
+        >
+          {prompt.title}
+        </span>
         <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
           <button
             onClick={(e) => {
@@ -457,13 +563,13 @@ const PromptCard = memo(
         </div>
       </div>
       <p
-        className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed"
+        className="mt-1 line-clamp-2 h-[38px] shrink-0 overflow-hidden text-[11.5px] leading-relaxed"
         style={{ color: 'var(--text-secondary)' }}
       >
         {prompt.preview || prompt.content.slice(0, 100)}
       </p>
       {/* Переместить в папку */}
-      <div className="mt-2 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      <div className="mt-2 flex h-[21px] shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
         <FolderInput size={10} style={{ color: 'var(--text-muted)' }} />
         <select
           value={prompt.folder}
@@ -481,8 +587,8 @@ const PromptCard = memo(
           ))}
         </select>
       </div>
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="mt-2 flex h-[18px] shrink-0 items-center justify-between gap-2 overflow-hidden">
+        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
           {prompt.tags.slice(0, 3).map((t) => (
             <span
               key={t}
@@ -504,7 +610,7 @@ const PromptCard = memo(
             </span>
           )}
         </div>
-        <span className="text-[9.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+        <span className="shrink-0 text-[9.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
           {formatRelative(prompt.updatedAt)}
         </span>
       </div>

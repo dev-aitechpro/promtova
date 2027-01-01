@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('promtova', {
   stores: {
     get: (key) => ipcRenderer.invoke('stores:get', key),
     set: (key, value) => ipcRenderer.invoke('stores:set', key, value),
+    patch: (key, patch) => ipcRenderer.invoke('stores:patch', key, patch),
     remove: (key) => ipcRenderer.invoke('stores:remove', key),
   },
 

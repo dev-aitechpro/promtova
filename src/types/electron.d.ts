@@ -35,7 +35,9 @@ export interface UpdateEvent {
 
 export interface NativeStoresApi {
   get(key: StoreKey): Promise<string | null>;
-  set(key: StoreKey, value: string): Promise<void>;
+  set(key: StoreKey, value: string | object): Promise<boolean | void>;
+  /** Инкрементальный патч базы (без structured clone всего состояния). */
+  patch?(key: StoreKey, patch: unknown): Promise<boolean>;
   remove(key: StoreKey): Promise<void>;
 }
 

@@ -505,7 +505,14 @@ export const usePromtovaStore = create<PromtovaState>()(
             }
             return next;
           });
-          return { prompts, tags: recomputeTags(prompts), versions };
+          // Теги — производные от prompt.tags: при правке текста/названия/папки
+          // состав тегов не меняется, не гоняем recomputeTags по 6k промтов
+          // на каждое нажатие клавиши (и не ломаем identity tags для мемо).
+          return {
+            prompts,
+            tags: patch.tags !== undefined ? recomputeTags(prompts) : s.tags,
+            versions,
+          };
         });
       },
 

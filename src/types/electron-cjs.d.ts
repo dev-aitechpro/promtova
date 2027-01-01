@@ -18,8 +18,10 @@ declare module '*/electron/storeService.cjs' {
   ): {
     get(key: string): string | null;
     set(key: string, value: unknown): boolean;
+    patch(key: string, patch: unknown): boolean;
     remove(key: string): boolean;
   };
+  export function applyPatch(current: unknown, patch: unknown): unknown;
   export function createStore(): unknown;
   export function registerStoreHandlers(ipcMain: unknown, store: unknown): void;
 }

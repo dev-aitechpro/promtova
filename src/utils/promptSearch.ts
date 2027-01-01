@@ -32,22 +32,23 @@ export interface SearchEntry {
  */
 const entryCache = new WeakMap<Prompt, SearchEntry>();
 
-export const buildSearchIndex = (prompts: Prompt[]): SearchEntry[] =>
-  prompts.map((p) => {
-    const cached = entryCache.get(p);
-    if (cached) return cached;
-    const text = normalizeSearchText(getPromptText(p));
-    const title = normalizeSearchText(p.title);
-    const entry: SearchEntry = {
-      prompt: p,
-      title,
-      tags: normalizeSearchText(p.tags.join(' ')),
-      folder: normalizeSearchText(p.folder),
-      text,
-    };
-    entryCache.set(p, entry);
-    return entry;
-  });
+export const buildSearchEntry = (p: Prompt): SearchEntry => {
+  const cached = entryCache.get(p);
+  if (cached) return cached;
+  const text = normalizeSearchText(getPromptText(p));
+  const title = normalizeSearchText(p.title);
+  const entry: SearchEntry = {
+    prompt: p,
+    title,
+    tags: normalizeSearchText(p.tags.join(' ')),
+    folder: normalizeSearchText(p.folder),
+    text,
+  };
+  entryCache.set(p, entry);
+  return entry;
+};
+
+export const buildSearchIndex = (prompts: Prompt[]): SearchEntry[] => prompts.map(buildSearchEntry);
 
 const isSubsequence = (needle: string, haystack: string): boolean => {
   let i = 0;

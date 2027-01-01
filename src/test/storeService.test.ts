@@ -107,4 +107,63 @@ describe('storeService — обёртка над electron-store (§2.2, §5.4)',
     expect(s.set('random' as 'promtova-state', '{}')).toBe(false);
     expect(s.remove('random' as 'promtova-state')).toBe(false);
   });
+
+  it('patch применяет инкрементальный патч к кэшу и сохраняет в стор', () => {
+    const data = makeStore({
+      'promtova-state': {
+        state: { prompts: [{ id: 'a', t: 1 }, { id: 'b', t: 2 }], sort: 'updated' },
+        version: 9,
+      },
+    });
+    const s = createStoreService(makeStore(), data);
+    const ok = s.patch('promtova-state', {
+      __promtovaPatch: 1,
+      version: 9,
+      set: { sort: 'title' },
+      arrays: {
+        prompts: {
+          order: ['b', 'a', 'c'],
+          upserts: [{ id: 'c', t: 3 }, { id: 'b', t: 20 }],
+          removed: [],
+        },
+      },
+    });
+    expect(ok).toBe(true);
+    expect(data.data['promtova-state']).toEqual({
+      state: {
+        prompts: [{ id: 'b', t: 20 }, { id: 'a', t: 1 }, { id: 'c', t: 3 }],
+        sort: 'title',
+      },
+      version: 9,
+    });
+    // get читает обновлённый кэш
+    expect(JSON.parse(s.get('promtova-state') as string).state.sort).toBe('title');
+  });
+
+  it('patch удаляет элементы без смены порядка', () => {
+    const data = makeStore({
+      'promtova-state': {
+        state: { prompts: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] },
+        version: 9,
+      },
+    });
+    const s = createStoreService(makeStore(), data);
+    expect(
+      s.patch('promtova-state', {
+        __promtovaPatch: 1,
+        version: 9,
+        set: {},
+        arrays: { prompts: { removed: ['b'] } },
+      }),
+    ).toBe(true);
+    expect(
+      (data.data['promtova-state'] as { state: { prompts: unknown[] } }).state.prompts,
+    ).toEqual([{ id: 'a' }, { id: 'c' }]);
+  });
+
+  it('patch возвращает false для неизвестного ключа или отсутствующей базы', () => {
+    const s = createStoreService(makeStore());
+    expect(s.patch('promtova-state', { __promtovaPatch: 1, version: 9, set: {}, arrays: {} })).toBe(false);
+    expect(s.patch('other' as 'promtova-state', {})).toBe(false);
+  });
 });

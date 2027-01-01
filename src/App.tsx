@@ -52,7 +52,10 @@ export default function App() {
       nyfxEnabled: s.nyfxEnabled,
     })),
   );
-  const { selectPrompt, selectedPromptId } = usePromtovaStore();
+  // Узкие селекторы: App не должен перерисовывать всё дерево (Sidebar,
+  // PromptList, Editor, модалки) на каждое изменение стора при печатании.
+  const selectPrompt = usePromtovaStore((s) => s.selectPrompt);
+  const selectedPromptId = usePromtovaStore((s) => s.selectedPromptId);
   const hydrated = useStoresHydrated();
 
   // Горячие клавиши регистрируются один раз на всё приложение (§8.1)
@@ -69,13 +72,19 @@ export default function App() {
     return () => document.body.classList.remove('ny-mode');
   }, [nyfxEnabled]);
 
-  // Auto-select first prompt on load
+  // Auto-select первый промпт после загрузки, если сохранённый selectedPromptId
+  // отсутствует в базе (например, после импорта/удаления) — иначе редактор
+  // открывался с пустым приветственным экраном при непустом списке.
   useEffect(() => {
-    if (selectedPromptId === null) {
-      const first = usePromtovaStore.getState().prompts[0];
+    if (!hydrated) return;
+    const st = usePromtovaStore.getState();
+    const exists = st.selectedPromptId !== null && st.prompts.some((p) => p.id === st.selectedPromptId);
+    if (!exists) {
+      const first = st.prompts[0];
       if (first) selectPrompt(first.id);
+      else if (st.selectedPromptId !== null) selectPrompt(null);
     }
-  }, [selectedPromptId, selectPrompt]);
+  }, [hydrated, selectedPromptId, selectPrompt]);
 
   // Фоновая проверка обновлений коллекций GitHub: только в Electron и только
   // для источников, которые не синкались дольше суток (или ни разу).
