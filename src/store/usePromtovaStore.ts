@@ -34,6 +34,7 @@ import {
   snapshotsEqual,
 } from '../utils/promptVersions';
 import { normalizeResourceCommand } from '../utils/resourceCommands';
+import { seedResources } from './seedResources';
 import { isNewYearSeason } from '../utils/seasonal';
 
 /**
@@ -62,141 +63,7 @@ const makePreview = (text: string) =>
 // ============= «Склад полезностей»: сиды и нормализация =============
 const RESOURCE_KINDS: ResourceKind[] = ['link', 'skill', 'plugin', 'extension', 'project'];
 
-/** Стартовый набор «Склада» — из каталога UX_UI_СКИЛЛЫ_И_ССЫЛКИ.md пользователя. */
-export const seedResources: ResourceItem[] = [
-  {
-    id: 'seed-res-impeccable',
-    name: 'Impeccable',
-    url: 'https://impeccable.style/',
-    kind: 'skill',
-    description: 'Аудит и доработка интерфейса для ИИ-агентов: 61 правило проверки, CLI и команды-скиллы.',
-    commands: [
-      { command: '/init', description: 'Собрать контекст продукта (PRODUCT.md / DESIGN.md)' },
-      { command: '/audit', description: 'Аудит UX, доступности и производительности' },
-      { command: '/critique', description: 'Эвристический UX-обзор экрана с оценкой' },
-      { command: '/polish', description: 'Финальный полирующий проход перед сдачей' },
-      { command: '/animate', description: 'Добавить осмысленные анимации в интерфейс' },
-    ],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-apple-design',
-    name: 'Apple Design (Emil Kowalski)',
-    url: 'https://github.com/emilkowalski/skills/blob/main/skills/apple-design/SKILL.md',
-    kind: 'skill',
-    description: 'Fluid-интерфейсы по докладам WWDC: прерываемые пружины, материалы, reduced motion.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-ui-ux-pro-max',
-    name: 'UI UX Pro Max',
-    url: 'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill',
-    kind: 'skill',
-    description: 'Скилл + локальный поиск по стилям, палитрам, шрифтам и UX-правилам (22 стека).',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-getdesign',
-    name: 'GetDesign',
-    url: 'https://getdesign.md/',
-    kind: 'link',
-    description: 'Каталог разборов дизайна и DESIGN.md-систем для агентов (Linear, Vercel, Apple…).',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-motion',
-    name: 'Motion',
-    url: 'https://motion.dev/',
-    kind: 'link',
-    description: 'Библиотека анимаций для React/JS (ex-Framer Motion): пружины, переходы, layout-анимации.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-glassy',
-    name: 'Glassy Navbar V3 (референс)',
-    url: 'https://www.instagram.com/reel/DejnEUMzOdQ/',
-    kind: 'link',
-    description: 'Видеореференс стеклянной навигации: прозрачность, блюр, hover-эффекты.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-phosphor',
-    name: 'Phosphor Icons',
-    url: 'https://phosphoricons.com/',
-    kind: 'link',
-    description: 'Open-source иконки, 6 начертаний (thin→fill, duotone), лицензия MIT.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-magic-ui',
-    name: 'Magic UI',
-    url: 'https://magicui.design/',
-    kind: 'link',
-    description: 'Анимированные React-компоненты и фоны с копированием кода; основная библиотека MIT.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-react-bits',
-    name: 'React Bits',
-    url: 'https://reactbits.dev/',
-    kind: 'link',
-    description: 'Анимированные компоненты, текст и фоны (Radar, Particles). Лицензия MIT + Commons Clause.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-material3',
-    name: 'Material Design 3',
-    url: 'https://m3.material.io/',
-    kind: 'link',
-    description: 'Официальная дизайн-система Google: компоненты, токены, правила анимаций и доступности.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-hig',
-    name: 'Apple Human Interface Guidelines',
-    url: 'https://developer.apple.com/design/human-interface-guidelines',
-    kind: 'link',
-    description: 'Официальные правила Apple по типографике, навигации, материалам и доступности.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-mobbin',
-    name: 'Mobbin',
-    url: 'https://mobbin.com/',
-    kind: 'link',
-    description: 'Библиотека реальных экранов мобильных приложений и UI-паттернов.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-lenis',
-    name: 'Lenis',
-    url: 'https://github.com/darkroomengineering/lenis',
-    kind: 'link',
-    description: 'Плавная прокрутка и синхронизация скролла с анимациями, MIT.',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-  {
-    id: 'seed-res-tailadmin',
-    name: 'TailAdmin Free',
-    url: 'https://github.com/TailAdmin/free-nextjs-admin-dashboard',
-    kind: 'project',
-    description: 'Бесплатный шаблон админ-панели Next.js + Tailwind (30+ компонентов дашборда).',
-    commands: [],
-    createdAt: '2026-09-01T00:00:00Z',
-  },
-];
+export { seedResources };
 
 /** Приводит сохранённую запись «Склада» к ResourceItem; битые — в null. */
 export const normalizeResource = (raw: unknown): ResourceItem | null => {
@@ -218,6 +85,7 @@ export const normalizeResource = (raw: unknown): ResourceItem | null => {
     url: typeof r.url === 'string' ? r.url : '',
     kind,
     description: typeof r.description === 'string' ? r.description : '',
+    category: typeof r.category === 'string' && r.category.trim() ? r.category.trim() : undefined,
     commands,
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString(),
   };
@@ -288,11 +156,25 @@ export const migratePersisted = (
     .map(normalizePromptVersion)
     .filter((v): v is PromptVersion => v !== null);
 
-  // v5: «Склад полезностей». Поля ещё нет (данные ≤v4) → сиды из каталога;
-  // если поле есть (даже пустой массив — пользователь всё удалил) — уважаем его.
-  const resources = Array.isArray(p.resources)
+  // v5: «Склад полезностей». Поля ещё нет (данные ≤v4) → сиды из каталога.
+  // v6: база каталогов расширена (329 позиций) — при миграции с ≤v5 домёрживаем
+  // недостающие сиды в существующий список (по URL или имени); правки
+  // пользователя не затираются. С v6 миграции сидов больше не будет.
+  const parsedResources = Array.isArray(p.resources)
     ? (p.resources as unknown[]).map(normalizeResource).filter((r): r is ResourceItem => r !== null)
-    : seedResources;
+    : [];
+  let resources = parsedResources;
+  if (version < 6) {
+    const normUrl = (u: string) =>
+      u.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const seenUrls = new Set(parsedResources.map((r) => normUrl(r.url)));
+    const seenNames = new Set(parsedResources.map((r) => r.name.trim().toLowerCase()));
+    resources = [...parsedResources];
+    for (const seed of seedResources) {
+      if (seenUrls.has(normUrl(seed.url)) || seenNames.has(seed.name.trim().toLowerCase())) continue;
+      resources.push({ ...seed, commands: seed.commands.map((c) => ({ ...c })) });
+    }
+  }
 
   return {
     prompts: prompts.length ? prompts : seedPrompts,
@@ -348,7 +230,14 @@ interface PromtovaState {
   /** Полное редактирование карточки: название/ссылка/тип/описание/команды. */
   updateResource: (
     id: string,
-    patch: { name: string; url: string; kind: ResourceKind; description: string; commands: ResourceItem['commands'] },
+    patch: {
+      name: string;
+      url: string;
+      kind: ResourceKind;
+      description: string;
+      commands: ResourceItem['commands'];
+      category?: string;
+    },
   ) => boolean;
   /** Редактирует команду ресурса (сама команда и/или описание — например, перевод). */
   updateResourceCommand: (
@@ -587,6 +476,7 @@ export const usePromtovaStore = create<PromtovaState>()(
                   url: patch.url.trim(),
                   kind,
                   description: patch.description.trim(),
+                  category: patch.category?.trim() ? patch.category.trim() : undefined,
                   commands: [...byCommand.values()],
                 }
               : r,
@@ -1352,7 +1242,7 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 5,
+      version: 6,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
@@ -1366,7 +1256,7 @@ export const usePromtovaStore = create<PromtovaState>()(
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»). */
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги). */
       migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {

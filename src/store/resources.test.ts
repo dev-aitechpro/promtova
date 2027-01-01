@@ -60,12 +60,36 @@ describe('миграция «Склада» v4→v5', () => {
     expect(migrated.resources.find((r) => r.name === 'Impeccable')?.commands.length).toBeGreaterThan(0);
   });
 
-  it('пустой сохранённый список уважается (пользователь всё удалил)', () => {
-    const migrated = migratePersisted({ prompts: [prompt()], folders: [folder()], resources: [] }, 5);
-    expect(migrated.resources).toEqual([]);
+  it('миграция с v5 домёрживает недостающие сиды каталогов (v6), с v6 — нет', () => {
+    const fromV5 = migratePersisted({ prompts: [prompt()], folders: [folder()], resources: [] }, 5);
+    expect(fromV5.resources.length).toBe(seedResources.length);
+    const fromV6 = migratePersisted({ prompts: [prompt()], folders: [folder()], resources: [] }, 6);
+    expect(fromV6.resources).toEqual([]);
+  });
+
+  it('при v6-мердже отредактированная пользователем карточка не дублируется и не затирается', () => {
+    const mine = {
+      id: 'mine-1',
+      name: 'Impeccable (мой перевод)',
+      url: 'https://impeccable.style/',
+      kind: 'skill',
+      description: 'моё описание',
+      commands: [{ command: '/audit', description: 'мой перевод' }],
+      createdAt: '2026-10-01T00:00:00Z',
+    };
+    const migrated = migratePersisted(
+      { prompts: [prompt()], folders: [folder()], resources: [mine] },
+      5,
+    );
+    const found = migrated.resources.filter((r) => r.url === 'https://impeccable.style/');
+    expect(found).toHaveLength(1);
+    expect(found[0].name).toBe('Impeccable (мой перевод)');
+    expect(found[0].description).toBe('моё описание');
+    expect(migrated.resources.length).toBe(seedResources.length);
   });
 
   it('битые записи «Склада» отфильтровываются, валидные проходят', () => {
+    // версия 6: без домёржа сидов — чистая проверка нормализации
     const migrated = migratePersisted(
       {
         prompts: [prompt()],
@@ -76,7 +100,7 @@ describe('миграция «Склада» v4→v5', () => {
           null,
         ],
       },
-      5,
+      6,
     );
     expect(migrated.resources).toHaveLength(1);
     expect(migrated.resources[0].kind).toBe('link');

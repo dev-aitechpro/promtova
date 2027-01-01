@@ -75,6 +75,7 @@ const LibraryModal = () => {
   const [url, setUrl] = useState('');
   const [kind, setKind] = useState<ResourceKind>('skill');
   const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [draftCommands, setDraftCommands] = useState<ResourceCommand[]>([]);
   const [manualCmd, setManualCmd] = useState('');
@@ -92,6 +93,7 @@ const LibraryModal = () => {
         r.name.toLowerCase().includes(q) ||
         r.description.toLowerCase().includes(q) ||
         r.url.toLowerCase().includes(q) ||
+        (r.category || '').toLowerCase().includes(q) ||
         r.commands.some((c) => c.command.toLowerCase().includes(q) || c.description.toLowerCase().includes(q))
       );
     });
@@ -103,6 +105,7 @@ const LibraryModal = () => {
     setUrl('');
     setKind('skill');
     setDescription('');
+    setCategory('');
     setPasteText('');
     setDraftCommands([]);
     setManualCmd('');
@@ -187,6 +190,7 @@ const LibraryModal = () => {
     setUrl(r.url);
     setKind(r.kind);
     setDescription(r.description);
+    setCategory(r.category || '');
     setDraftCommands(r.commands.map((c) => ({ ...c })));
     setPasteText('');
     setManualCmd('');
@@ -202,6 +206,7 @@ const LibraryModal = () => {
         url: url.trim(),
         kind,
         description: description.trim(),
+        category: category.trim() || undefined,
         commands: draftCommands,
       });
       if (!ok) {
@@ -215,6 +220,7 @@ const LibraryModal = () => {
         url: url.trim(),
         kind,
         description: description.trim(),
+        category: category.trim() || undefined,
         commands: draftCommands,
       });
       pushToast({ type: 'success', message: `«${name.trim()}» добавлен на Склад` });
@@ -343,6 +349,15 @@ const LibraryModal = () => {
                       >
                         {KIND_ICONS[r.kind]} {KIND_LABELS[r.kind]}
                       </span>
+                      {r.category && (
+                        <span
+                          className="mt-0.5 max-w-[170px] shrink-0 truncate rounded-full px-2 py-0.5 text-[10px]"
+                          style={{ background: 'var(--bg-active)', color: 'var(--text-muted)' }}
+                          title={`Категория: ${r.category}`}
+                        >
+                          {r.category}
+                        </span>
+                      )}
                       <div className="min-w-0 flex-1">
                         {r.url ? (
                           <button
@@ -612,6 +627,10 @@ const LibraryModal = () => {
           <div>
             <label className={labelCls} style={{ color: 'var(--text-secondary)' }} htmlFor="res-desc">Что это (описание)</label>
             <textarea id="res-desc" className={`${inputCls} resize-y`} style={inputStyle} value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Пара слов, зачем это нужно…" />
+          </div>
+          <div>
+            <label className={labelCls} style={{ color: 'var(--text-secondary)' }} htmlFor="res-category">Категория (раздел каталога)</label>
+            <input id="res-category" className={inputCls} style={inputStyle} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Например, Дизайн сайтов и интерфейсов" />
           </div>
 
           <div className="rounded-xl border p-3" style={{ borderColor: 'var(--glass-border)', background: 'var(--glass-chrome)' }}>

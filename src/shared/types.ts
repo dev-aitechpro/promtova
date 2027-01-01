@@ -111,6 +111,8 @@ export interface ResourceItem {
   description: string;
   commands: ResourceCommand[];
   createdAt: string;
+  /** Раздел каталога-источника (например, «Дизайн сайтов и интерфейсов»). */
+  category?: string;
 }
 
 /** Формат файла экспорта `.prmt` (§5.2 — включает папки). */
