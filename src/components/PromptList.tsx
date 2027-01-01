@@ -88,14 +88,28 @@ const PromptList = () => {
     if (activeTagFilters.length > 0) {
       res = res.filter((p) => activeTagFilters.every((t) => p.tags.includes(t)));
     }
-    res = [...res].sort((a, b) => {
-      if (sortBy === 'title') return a.title.localeCompare(b.title);
-      if (sortBy === 'created') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      if (sortBy === 'usage') return b.usageCount - a.usageCount;
-      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-    });
+    res = [...res];
+    if (sortBy === 'title') {
+      res.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (sortBy === 'usage') {
+      res.sort((a, b) => b.usageCount - a.usageCount);
+    } else {
+      // Даты парсим один раз на промт (decorate-sort-undecorate), а не в компараторе:
+      // на базе в тысячи записей это×(n log n) парсингов на каждый рендер.
+      const key = sortBy === 'created' ? 'createdAt' : 'updatedAt';
+      const times = new Map(res.map((p) => [p.id, Date.parse(p[key]) || 0]));
+      res.sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0));
+    }
     return res;
   }, [prompts, searchIndex, folders, selectedFolderId, activeTagFilters, searchQuery, sortBy]);
+
+  const footerStats = useMemo(
+    () => ({
+      starred: prompts.reduce((acc, p) => acc + (p.starred ? 1 : 0), 0),
+      copies: prompts.reduce((acc, p) => acc + p.usageCount, 0),
+    }),
+    [prompts],
+  );
 
   const folderTitle = searchQuery.trim()
     ? 'Поиск по всей базе'
@@ -263,10 +277,10 @@ const PromptList = () => {
       >
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
-            <Star size={10} /> {prompts.filter((p) => p.starred).length}
+            <Star size={10} /> {footerStats.starred}
           </span>
           <span>·</span>
-          <span>{prompts.reduce((s, p) => s + p.usageCount, 0)} копий</span>
+          <span>{footerStats.copies} копий</span>
         </div>
         <span className="font-mono">{filtered.length}/{prompts.length}</span>
       </div>

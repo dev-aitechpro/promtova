@@ -77,6 +77,17 @@ describe('searchPrompts (контент, не только заголовок)',
     expect(searchPrompts(index, 'devloper').map((x) => x.prompt.id)).toContain('p1');
   });
 
+  it('индекс кешируется по объектам: неизменённые промты не перенормализовываются', () => {
+    const p1 = prompt({ id: 'c1' });
+    const p2 = prompt({ id: 'c2', title: 'Другой' });
+    const first = buildSearchIndex([p1, p2]);
+    const changed = { ...p2, content: 'совершенно другой текст про море и горы' };
+    const second = buildSearchIndex([p1, changed]);
+    expect(second[0]).toBe(first[0]); // тот же объект записи
+    expect(second[1]).not.toBe(first[1]);
+    expect(second[1].text).toContain('море');
+  });
+
   it('нет совпадений — пустой массив; пустой запрос — все', () => {
     expect(searchPrompts(index, 'zzzqqq')).toEqual([]);
     expect(searchPrompts(index, '  ')).toHaveLength(3);

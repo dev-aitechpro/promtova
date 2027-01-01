@@ -67,6 +67,58 @@ export const nativeStorage: StateStorage = {
   },
 };
 
+/**
+ * Дебаунс-обёртка над nativeStorage для zustand-persist.
+ * База выросла до ~90 МБ (6k+ промтов): полная сериализация+запись на каждое
+ * изменение стора стоила ~350 мс и вешала печатание в редакторе. Теперь записи
+ * копятся и пишутся одним проходом после 600 мс паузы, а при закрытии окна /
+ * сворачивании вкладки — немедленно (flush), чтобы ничего не потерять.
+ */
+export const PERSIST_DEBOUNCE_MS = 600;
+const pendingWrites = new Map<string, string>();
+const writeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export const flushPendingWrites = (name?: string): void => {
+  const flushOne = (key: string) => {
+    const value = pendingWrites.get(key);
+    if (value === undefined) return;
+    pendingWrites.delete(key);
+    const timer = writeTimers.get(key);
+    if (timer) clearTimeout(timer);
+    writeTimers.delete(key);
+    void nativeStorage.setItem(key, value);
+  };
+  if (name) flushOne(name);
+  else [...pendingWrites.keys()].forEach(flushOne);
+};
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => flushPendingWrites());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingWrites();
+  });
+}
+
+export const debouncedNativeStorage: StateStorage = {
+  getItem: (name) => pendingWrites.get(name) ?? nativeStorage.getItem(name),
+  setItem: (name, value) => {
+    pendingWrites.set(name, value);
+    const prev = writeTimers.get(name);
+    if (prev) clearTimeout(prev);
+    writeTimers.set(
+      name,
+      setTimeout(() => flushPendingWrites(name), PERSIST_DEBOUNCE_MS),
+    );
+  },
+  removeItem: async (name) => {
+    pendingWrites.delete(name);
+    const timer = writeTimers.get(name);
+    if (timer) clearTimeout(timer);
+    writeTimers.delete(name);
+    await nativeStorage.removeItem(name);
+  },
+};
+
 /** Путь к файлу данных (для окна «Настройки»), null в веб-режиме. */
 export const getDataPath = (): string | null =>
   (typeof window !== 'undefined' && window.promtova?.app?.dataPath) || null;

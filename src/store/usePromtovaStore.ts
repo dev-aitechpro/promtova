@@ -14,7 +14,7 @@ import type {
   Tag,
 } from '../shared/types';
 import { seedFolders, seedPrompts } from './seedData';
-import { nativeStorage } from '../storage/nativeStorage';
+import { debouncedNativeStorage } from '../storage/nativeStorage';
 import { adaptVariableValue, extractVariables, getPromptText, newId } from '../utils/promtova';
 import { getDescendantIds, getSiblings, normalizeFolders } from '../utils/folders';
 import {
@@ -1470,7 +1470,7 @@ export const usePromtovaStore = create<PromtovaState>()(
       name: 'promtova-state',
       version: 9,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
-      storage: createJSONStorage(() => nativeStorage),
+      storage: createJSONStorage(() => debouncedNativeStorage),
       partialize: (s) => ({
         prompts: s.prompts,
         folders: s.folders,
@@ -1788,7 +1788,7 @@ export const useThemeStore = create<ThemeState>()(
     {
       name: 'promtova-theme',
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
-      storage: createJSONStorage(() => nativeStorage),
+      storage: createJSONStorage(() => debouncedNativeStorage),
     },
   ),
 );

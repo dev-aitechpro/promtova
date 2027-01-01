@@ -23,12 +23,19 @@ export interface SearchEntry {
   words: string[];
 }
 
-/** Строит индекс один раз на смену массива промтов (не на каждое нажатие клавиши). */
+/**
+ * Строит индекс; нормализованные строки кешируются по объекту промта (WeakMap):
+ * правка одного промта не заставляет перенормализовать всю базу из тысяч записей.
+ */
+const entryCache = new WeakMap<Prompt, SearchEntry>();
+
 export const buildSearchIndex = (prompts: Prompt[]): SearchEntry[] =>
   prompts.map((p) => {
+    const cached = entryCache.get(p);
+    if (cached) return cached;
     const text = normalizeSearchText(getPromptText(p));
     const title = normalizeSearchText(p.title);
-    return {
+    const entry: SearchEntry = {
       prompt: p,
       title,
       tags: normalizeSearchText(p.tags.join(' ')),
@@ -36,6 +43,8 @@ export const buildSearchIndex = (prompts: Prompt[]): SearchEntry[] =>
       text,
       words: `${title} ${text}`.split(' ').filter(Boolean),
     };
+    entryCache.set(p, entry);
+    return entry;
   });
 
 const isSubsequence = (needle: string, haystack: string): boolean => {
@@ -95,8 +104,9 @@ export const searchPrompts = (index: SearchEntry[], query: string): ScoredPrompt
     const score = scoreSearchEntry(entry, tokens);
     if (score !== null) scored.push({ prompt: entry.prompt, score });
   }
+  const times = new Map(scored.map((s) => [s.prompt.id, Date.parse(s.prompt.updatedAt) || 0]));
   return scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    return new Date(b.prompt.updatedAt).getTime() - new Date(a.prompt.updatedAt).getTime();
+    return (times.get(b.prompt.id) ?? 0) - (times.get(a.prompt.id) ?? 0);
   });
 };
