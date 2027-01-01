@@ -65,10 +65,14 @@ export const parseSlashCommands = (text: string): ResourceCommand[] => {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    // 1) Markdown-таблица
+    // 1) Markdown-таблица (ячейка обязана буквально начинаться со слэша —
+    // иначе normalize дорисует слэш любому слову вроде «Model»)
     if (trimmed.startsWith('|')) {
       const cells = trimmed.split('|').map((c) => c.trim()).filter((c, i, arr) => !(i === 0 || i === arr.length - 1) || c !== '');
-      const cmdCell = cells.find((c) => normalizeResourceCommand(c));
+      const cmdCell = cells.find((c) => {
+        const stripped = c.replace(/^[`*_]+/, '').replace(/[`*_]+$/, '');
+        return stripped.startsWith('/') && !!normalizeResourceCommand(stripped);
+      });
       if (cmdCell) {
         const idx = cells.indexOf(cmdCell);
         const desc = cells[idx + 1] && !/^:?-+:?$/.test(cells[idx + 1]) ? cells[idx + 1] : '';

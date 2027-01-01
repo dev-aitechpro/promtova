@@ -88,6 +88,29 @@ describe('миграция «Склада» v4→v5', () => {
     expect(migrated.resources.length).toBe(seedResources.length);
   });
 
+  it('миграция v6→v7 домёрживает команды сидов, не затирая пользовательские описания', () => {
+    const mine = {
+      id: 'mine-imp',
+      name: 'Impeccable',
+      url: 'https://impeccable.style/',
+      kind: 'skill',
+      description: 'моя карточка',
+      commands: [{ command: '/audit', description: 'мой перевод аудита' }],
+      createdAt: '2026-10-01T00:00:00Z',
+    };
+    const migrated = migratePersisted(
+      { prompts: [prompt()], folders: [folder()], resources: [mine] },
+      6,
+    );
+    expect(migrated.resources).toHaveLength(1); // новые карточки не добавляются
+    const r = migrated.resources[0];
+    expect(r.description).toBe('моя карточка');
+    // пользовательский перевод /audit сохранён
+    expect(r.commands.find((c) => c.command === '/audit')?.description).toBe('мой перевод аудита');
+    // недостающие команды сида добавлены
+    expect(r.commands.some((c) => c.command === '/init')).toBe(true);
+  });
+
   it('битые записи «Склада» отфильтровываются, валидные проходят', () => {
     // версия 6: без домёржа сидов — чистая проверка нормализации
     const migrated = migratePersisted(

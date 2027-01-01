@@ -174,6 +174,32 @@ export const migratePersisted = (
       if (seenUrls.has(normUrl(seed.url)) || seenNames.has(seed.name.trim().toLowerCase())) continue;
       resources.push({ ...seed, commands: seed.commands.map((c) => ({ ...c })) });
     }
+  } else if (version < 7) {
+    // v7: сиды получили команды из README репозиториев. В существующие карточки
+    // домёрживаем только недостающие команды (и пустые описания тех же команд);
+    // отсутствующие карточки НЕ воскрешаем, пользовательские правки не трогаем.
+    const normUrl = (u: string) =>
+      u.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const seedByUrl = new Map(seedResources.map((s) => [normUrl(s.url), s]));
+    const seedByName = new Map(seedResources.map((s) => [s.name.trim().toLowerCase(), s]));
+    resources = parsedResources.map((r) => {
+      const seed = seedByUrl.get(normUrl(r.url)) ?? seedByName.get(r.name.trim().toLowerCase());
+      if (!seed || !seed.commands.length) return r;
+      const byCmd = new Map(r.commands.map((c) => [c.command.toLowerCase(), { ...c }]));
+      let changed = false;
+      for (const sc of seed.commands) {
+        const key = sc.command.toLowerCase();
+        const existing = byCmd.get(key);
+        if (!existing) {
+          byCmd.set(key, { ...sc });
+          changed = true;
+        } else if (!existing.description && sc.description) {
+          existing.description = sc.description;
+          changed = true;
+        }
+      }
+      return changed ? { ...r, commands: [...byCmd.values()] } : r;
+    });
   }
 
   return {
@@ -1242,7 +1268,7 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 6,
+      version: 7,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
@@ -1256,7 +1282,7 @@ export const usePromtovaStore = create<PromtovaState>()(
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги). */
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги), v6→v7 (команды сидов). */
       migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {
