@@ -13,6 +13,17 @@ import { copyToClipboard } from '../utils/copy';
 
 const PAGE_SIZE = 200;
 
+// Кэш меток времени по объекту промта: сортировка на 6k+ записей не парсит даты в компараторе
+const tsCache = new WeakMap<Prompt, { created: number; updated: number }>();
+const tsOf = (p: Prompt, key: 'created' | 'updated'): number => {
+  let c = tsCache.get(p);
+  if (!c) {
+    c = { created: Date.parse(p.createdAt) || 0, updated: Date.parse(p.updatedAt) || 0 };
+    tsCache.set(p, c);
+  }
+  return c[key];
+};
+
 // =============== Prompt List ===============
 const PromptList = () => {
   // Селектор вместо подписки на весь стор: список не перерисовывается от
@@ -62,11 +73,33 @@ const PromptList = () => {
     };
   }, [sortOpen]);
 
-  // Поисковый индекс — ленивый: строится только при непустом запросе и только
-  // при смене промтов. Без запроса правки текста в редакторе индекс не трогают
-  // (важно на базах в тысячи промтов после синка коллекций).
+  // Поисковый индекс — ленивый и чанкованный: строится только при непустом
+  // запросе, кусками по 400 промтов через setTimeout — UI не встаёт колом
+  // на первом поиске по базе в тысячи записей. Кэш buildSearchIndex (WeakMap)
+  // делает повторные сборки дешёвыми: перенормализовывается только изменённое.
   const hasQuery = searchQuery.trim().length > 0;
-  const searchIndex = useMemo(() => (hasQuery ? buildSearchIndex(prompts) : []), [prompts, hasQuery]);
+  const [searchIndex, setSearchIndex] = useState<Array<ReturnType<typeof buildSearchIndex>[number]>>([]);
+  useEffect(() => {
+    if (!hasQuery) {
+      setSearchIndex([]);
+      return;
+    }
+    let cancelled = false;
+    const entries: Array<ReturnType<typeof buildSearchIndex>[number]> = [];
+    let i = 0;
+    const step = () => {
+      if (cancelled) return;
+      const end = Math.min(prompts.length, i + 20);
+      entries.push(...buildSearchIndex(prompts.slice(i, end)));
+      i = end;
+      if (i < prompts.length) setTimeout(step, 0);
+      else setSearchIndex(entries);
+    };
+    step();
+    return () => {
+      cancelled = true;
+    };
+  }, [prompts, hasQuery]);
 
   const filtered = useMemo(() => {
     // Поиск — глобальный по всей базе (папка не ограничивает): ключевые слова
@@ -94,10 +127,9 @@ const PromptList = () => {
     } else if (sortBy === 'usage') {
       res.sort((a, b) => b.usageCount - a.usageCount);
     } else {
-      // Даты парсим один раз на промт (decorate-sort-undecorate), а не в компараторе:
-      // на базе в тысячи записей это×(n log n) парсингов на каждый рендер.
-      const key = sortBy === 'created' ? 'createdAt' : 'updatedAt';
-      const times = new Map(res.map((p) => [p.id, Date.parse(p[key]) || 0]));
+      // Даты — один раз в Map на пересчёт (decorate), компаратор только вычитает числа:
+      // WeakMap-доступ в компараторе (80k на сортировку 6k) оказался дороже.
+      const times = new Map(res.map((p) => [p.id, tsOf(p, sortBy === 'created' ? 'created' : 'updated')]));
       res.sort((a, b) => (times.get(b.id) ?? 0) - (times.get(a.id) ?? 0));
     }
     return res;

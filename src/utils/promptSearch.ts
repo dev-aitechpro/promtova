@@ -5,14 +5,18 @@
 import type { Prompt } from '../shared/types';
 import { getPromptText } from './promtova';
 
-/** Нормализация для поиска: lowercase, ё→е, пунктуация → пробелы. */
+/**
+ * Нормализация для поиска: пунктуация → пробелы одним проходом regex,
+ * затем lowercase и ё→е. (Четыре прохода по всему корпусу были главным
+ * тормозом первого поиска на базе в тысячи промтов.)
+ */
 export const normalizeSearchText = (s: string): string =>
   s
-    .toLowerCase()
-    .replace(/ё/g, 'е')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^a-zA-Z0-9а-яА-ЯёЁ]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, 'е');
 
 export interface SearchEntry {
   prompt: Prompt;
@@ -20,7 +24,6 @@ export interface SearchEntry {
   tags: string;
   folder: string;
   text: string;
-  words: string[];
 }
 
 /**
@@ -41,7 +44,6 @@ export const buildSearchIndex = (prompts: Prompt[]): SearchEntry[] =>
       tags: normalizeSearchText(p.tags.join(' ')),
       folder: normalizeSearchText(p.folder),
       text,
-      words: `${title} ${text}`.split(' ').filter(Boolean),
     };
     entryCache.set(p, entry);
     return entry;
@@ -73,6 +75,7 @@ const countOccurrences = (haystack: string, needle: string): number => {
  * Веса: название важнее тегов, теги важнее папки, папка важнее текста.
  */
 export const scoreSearchEntry = (entry: SearchEntry, tokens: string[]): number | null => {
+  const shortFields = `${entry.title} ${entry.tags} ${entry.folder}`;
   let score = 0;
   for (const token of tokens) {
     let tokenScore = 0;
@@ -81,8 +84,9 @@ export const scoreSearchEntry = (entry: SearchEntry, tokens: string[]): number |
     if (entry.folder.includes(token)) tokenScore += 2;
     tokenScore += countOccurrences(entry.text, token);
     if (tokenScore === 0 && token.length >= 3) {
-      // Частичный fuzzy-фолбэк: токен — подпоследовательность слова или его префикс
-      if (entry.words.some((w) => w.startsWith(token) || isSubsequence(token, w))) tokenScore += 0.5;
+      // Fuzzy-фолбэк ТОЛЬКО по коротким полям (заголовок/теги/папка): подпоследовательность
+      // по всему тексту давала тысячи ложных совпадений и минуты скана на больших базах.
+      if (shortFields.indexOf(token[0]) !== -1 && isSubsequence(token, shortFields)) tokenScore += 0.5;
     }
     if (tokenScore === 0) return null;
     score += tokenScore;

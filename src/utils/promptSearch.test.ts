@@ -72,9 +72,9 @@ describe('searchPrompts (контент, не только заголовок)',
     expect(searchPrompts(idx, 'alpha').map((x) => x.prompt.id)).toEqual(['intitle', 'intext']);
   });
 
-  it('частичный fuzzy: опечатка/сокращение находит слово', () => {
-    // 'devloper' — не подстрока, но подпоследовательность слова developer по порядку букв с пропуском
-    expect(searchPrompts(index, 'devloper').map((x) => x.prompt.id)).toContain('p1');
+  it('частичный fuzzy по заголовку: подпоследовательность букв находит название', () => {
+    // 'cde' — не подстрока, но подпоследовательность названия «Code Review»
+    expect(searchPrompts(index, 'cde').map((x) => x.prompt.id)).toContain('p1');
   });
 
   it('индекс кешируется по объектам: неизменённые промты не перенормализовываются', () => {

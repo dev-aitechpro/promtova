@@ -77,6 +77,7 @@ const Sidebar = () => {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [showAllTags, setShowAllTags] = useState(false);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Drag&drop папок по дереву (ЦЕЛЬ 2, §4.6)
   const [dragId, setDragId] = useState<string | null>(null);
@@ -498,14 +499,15 @@ const Sidebar = () => {
 
         <div className="my-3 h-px" style={{ background: 'var(--border-subtle)' }} />
 
-        {/* Tags — показываем все, а не первые 12 */}
+        {/* Tags — кап рендера: на базах в тысячи промтов тегов сотни/тысячи,
+            рендерить все — дорого на каждый чих стора. Остальные — по кнопке. */}
         <div className="mb-1.5 flex items-center justify-between px-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
             Теги
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5 px-2.5 pb-3">
-          {tags.map((t) => {
+          {(showAllTags ? tags : tags.slice(0, 40)).map((t) => {
             const active = activeTagFilters.includes(t.name);
             return (
               <button
@@ -524,6 +526,15 @@ const Sidebar = () => {
               </button>
             );
           })}
+          {tags.length > 40 && (
+            <button
+              onClick={() => setShowAllTags((v) => !v)}
+              className="btn-press rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors"
+              style={{ color: 'var(--accent-primary)', background: 'var(--bg-elevated)' }}
+            >
+              {showAllTags ? 'Свернуть' : `Показать все (${tags.length})`}
+            </button>
+          )}
         </div>
       </nav>
 
