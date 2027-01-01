@@ -56,6 +56,20 @@ export const normalizePrompt = (raw: unknown, fallbackFolder = 'Development'): P
     background: typeof raw.background === 'string' ? raw.background : undefined,
     isPinned: raw.isPinned === true,
     order: typeof raw.order === 'number' ? raw.order : undefined,
+    // Происхождение из внешней коллекции (синк с GitHub) — сохраняем как есть при валидности.
+    source:
+      isObj(raw.source) &&
+      typeof raw.source.sourceId === 'string' &&
+      typeof raw.source.externalId === 'string'
+        ? {
+            sourceId: raw.source.sourceId,
+            repo: str(raw.source.repo),
+            url: str(raw.source.url),
+            externalId: raw.source.externalId,
+            contentHash: str(raw.source.contentHash),
+            syncedAt: str(raw.source.syncedAt),
+          }
+        : undefined,
   };
 };
 

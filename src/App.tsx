@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Sparkles } from 'lucide-react';
-import { usePromtovaStore, useThemeStore, applyTheme } from './store/usePromtovaStore';
+import { usePromtovaStore, useUIStore, useThemeStore, applyTheme } from './store/usePromtovaStore';
 import { useGlobalHotkeys } from './hooks/useGlobalHotkeys';
 import { useStoresHydrated } from './hooks/useStoresHydrated';
 
@@ -22,6 +22,7 @@ import ConfirmDeleteFolderModal from './components/modals/ConfirmDeleteFolderMod
 import TagModal from './components/modals/TagModal';
 import MergeModal from './components/modals/MergeModal';
 import LibraryModal from './components/modals/LibraryModal';
+import SourcesModal from './components/modals/SourcesModal';
 import { SeasonalFx, NyRollbackBanner } from './components/SeasonalFx';
 
 /** Загрузочный экран на время чтения файла данных (§2.4). */
@@ -76,6 +77,34 @@ export default function App() {
     }
   }, [selectedPromptId, selectPrompt]);
 
+  // Фоновая проверка обновлений коллекций GitHub: только в Electron и только
+  // для источников, которые не синкались дольше суток (или ни разу).
+  const autoSyncDone = useRef(false);
+  useEffect(() => {
+    if (!hydrated || autoSyncDone.current) return;
+    if (typeof window === 'undefined' || !window.promtova?.app?.isElectron) return;
+    autoSyncDone.current = true;
+    const DAY = 24 * 3600 * 1000;
+    const stale = usePromtovaStore
+      .getState()
+      .promptSources.filter(
+        (s) => s.enabled && (!s.lastSyncAt || Date.now() - new Date(s.lastSyncAt).getTime() > DAY),
+      );
+    if (!stale.length) return;
+    void usePromtovaStore
+      .getState()
+      .syncAllPromptSources()
+      .then((r) => {
+        if (r.added || r.updated) {
+          useUIStore.getState().pushToast({
+            type: 'success',
+            message: `Коллекции GitHub обновлены: добавлено ${r.added}, обновлено ${r.updated}`,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, [hydrated]);
+
   // До завершения гидрации не рендерим интерфейс, чтобы seed не перезатёр данные
   if (!hydrated) return <Splash />;
 
@@ -96,6 +125,7 @@ export default function App() {
       <TagModal />
       <MergeModal />
       <LibraryModal />
+      <SourcesModal />
 
       <ToastStack />
       <UpdateBanner />

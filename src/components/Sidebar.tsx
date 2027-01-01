@@ -14,7 +14,7 @@ import { fetchCommunityCatalog } from '../utils/communityCatalog';
 import type { Folder } from '../shared/types';
 import {
   Plus, Search, Star, Settings, Download, Upload, FileText, X, Sparkles, Hash,
-  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload, Package, Snowflake,
+  Keyboard, Folder as FolderIcon, ArrowUp, ArrowDown, ChevronRight, Send, CloudDownload, Package, Snowflake, Rss,
 } from 'lucide-react';
 import { openExternal } from '../utils/openExternal';
 import { getAppVersion } from '../utils/appVersion';
@@ -25,6 +25,7 @@ const Sidebar = () => {
     folders,
     prompts,
     resources,
+    promptSources,
     selectedFolderId,
     searchQuery,
     tags,
@@ -41,6 +42,7 @@ const Sidebar = () => {
       folders: s.folders,
       prompts: s.prompts,
       resources: s.resources,
+      promptSources: s.promptSources,
       selectedFolderId: s.selectedFolderId,
       searchQuery: s.searchQuery,
       tags: s.tags,
@@ -54,7 +56,7 @@ const Sidebar = () => {
       toggleTagFilter: s.toggleTagFilter,
     })),
   );
-  const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, openLibrary, pushToast } =
+  const { openSettings, openExport, openFolderModal, openShortcuts, openTagModal, openDeleteFolder, openMerge, openLibrary, openSources, pushToast } =
     useUIStore(
       useShallow((s) => ({
         openSettings: s.openSettings,
@@ -65,6 +67,7 @@ const Sidebar = () => {
         openDeleteFolder: s.openDeleteFolder,
         openMerge: s.openMerge,
         openLibrary: s.openLibrary,
+        openSources: s.openSources,
         pushToast: s.pushToast,
       })),
     );
@@ -428,6 +431,12 @@ const Sidebar = () => {
           label="Склад полезностей"
           count={resources.length || undefined}
           onClick={openLibrary}
+        />
+        <NavItem
+          icon={<Rss size={14} />}
+          label="Источники коллекций"
+          count={promptSources.filter((s) => s.enabled).length || undefined}
+          onClick={openSources}
         />
         {/* §8.2: пункт больше не открывает окно горячих клавиш */}
         <NavItem

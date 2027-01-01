@@ -33,6 +33,39 @@ export interface Prompt {
   background?: string; // фон
   isPinned?: boolean; // default false
   order?: number; // сортировка внутри папки (для reorderPrompts)
+
+  // Происхождение у промтов, подтянутых из внешней коллекции (GitHub-синк).
+  source?: PromptSourceRef;
+}
+
+/** Формат файла внешней коллекции промтов. */
+export type PromptCollectionFormat = 'auto' | 'csv' | 'table' | 'sections' | 'codeblocks';
+
+/** Ссылка промта на внешнюю запись коллекции — ключ дедупа и защиты правок при синке. */
+export interface PromptSourceRef {
+  sourceId: string;
+  repo: string; // owner/repo
+  url: string; // ссылка на репозиторий
+  externalId: string; // стабильный id записи в источнике (слаг заголовка)
+  contentHash: string; // хэш title+content на момент последнего синка
+  syncedAt: string;
+}
+
+/** Внешняя коллекция промтов (GitHub-репозиторий), за которой следит синк. */
+export interface PromptSource {
+  id: string;
+  name: string;
+  repo: string; // owner/repo
+  url: string;
+  filePath: string; // например, README.md или prompts.csv
+  format: PromptCollectionFormat;
+  category: string;
+  enabled: boolean;
+  createdAt: string;
+  lastSyncAt?: string;
+  lastError?: string;
+  lastResult?: string; // человекочитаемый итог последнего синка
+  lastImported?: number;
 }
 
 /**

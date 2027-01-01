@@ -146,6 +146,25 @@ app.whenReady().then(async () => {
     return true;
   });
 
+  // Произвольный текстовый файл репозитория (коллекции промтов «Склада»):
+  // allowlist — только raw.githubusercontent.com/<owner>/<repo>/<branch>/<path>.
+  ipcMain.handle('github:fetchText', async (_event, url) => {
+    try {
+      const u = new URL(String(url));
+      const segs = u.pathname.split('/').filter(Boolean);
+      const allowed =
+        u.protocol === 'https:' &&
+        u.hostname === 'raw.githubusercontent.com' &&
+        segs.length >= 4 &&
+        !segs.includes('..');
+      if (!allowed) return { ok: false, error: 'Недопустимый URL' };
+      const text = await fetchText(u.toString());
+      return { ok: true, text };
+    } catch (error) {
+      return { ok: false, error: (error && error.message) || String(error) };
+    }
+  });
+
   // Каталог промтов из репозитория. Скачиваем в main-процессе: renderer не может
   // fetch за пределы CSP ('connect-src self'), а main не ограничен.
   ipcMain.handle('catalog:fetch', async () => {

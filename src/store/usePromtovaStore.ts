@@ -6,6 +6,7 @@ import type {
   Folder,
   Prompt,
   PromptId,
+  PromptSource,
   PromptVersion,
   ResourceItem,
   ResourceKind,
@@ -35,6 +36,10 @@ import {
 } from '../utils/promptVersions';
 import { normalizeResourceCommand } from '../utils/resourceCommands';
 import { seedResources } from './seedResources';
+import { seedPromptSources } from './seedSources';
+import { parsePromptCollection } from '../utils/promptCollection';
+import { mergeSyncedPrompts, COLLECTIONS_FOLDER } from '../utils/promptSync';
+import { fetchGithubFile, parseGithubRepoInput } from '../utils/githubFetch';
 import { isNewYearSeason } from '../utils/seasonal';
 
 /**
@@ -121,6 +126,42 @@ const reorderSiblings = (
  *    проставляются через `normalizeFolder`; поля не удаляются и не переименовываются.
  * Вынесена из persist-конфига для тестируемости.
  */
+const SOURCE_FORMATS: PromptSource['format'][] = ['auto', 'csv', 'table', 'sections', 'codeblocks'];
+
+/** Приводит сохранённый источник коллекции к PromptSource; битые — в null. */
+export const normalizePromptSource = (raw: unknown): PromptSource | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const repo = typeof r.repo === 'string' ? r.repo.trim() : '';
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) return null;
+  const str = (v: unknown, fb = '') => (typeof v === 'string' ? v : fb);
+  return {
+    id: typeof r.id === 'string' && r.id ? r.id : newId(),
+    name: str(r.name, repo),
+    repo,
+    url: str(r.url, `https://github.com/${repo}`),
+    filePath: str(r.filePath, 'README.md') || 'README.md',
+    format: SOURCE_FORMATS.includes(r.format as PromptSource['format'])
+      ? (r.format as PromptSource['format'])
+      : 'auto',
+    category: str(r.category),
+    enabled: r.enabled !== false,
+    createdAt: str(r.createdAt) || new Date().toISOString(),
+    lastSyncAt: typeof r.lastSyncAt === 'string' ? r.lastSyncAt : undefined,
+    lastError: typeof r.lastError === 'string' ? r.lastError : undefined,
+    lastResult: typeof r.lastResult === 'string' ? r.lastResult : undefined,
+    lastImported:
+      typeof r.lastImported === 'number' && Number.isFinite(r.lastImported) ? r.lastImported : undefined,
+  };
+};
+
+export interface SyncOutcome {
+  added: number;
+  updated: number;
+  skippedEdited: number;
+  errors: string[];
+}
+
 export const migratePersisted = (
   persisted: unknown,
   version: number,
@@ -129,6 +170,7 @@ export const migratePersisted = (
   folders: Folder[];
   versions: PromptVersion[];
   resources: ResourceItem[];
+  promptSources: PromptSource[];
   selectedFolderId: string;
   editorMode: EditorMode;
   sortBy: SortKey;
@@ -202,11 +244,35 @@ export const migratePersisted = (
     });
   }
 
+  // v8: источники коллекций GitHub + папка «Коллекции GitHub» для синкнутых промтов.
+  const promptSources = Array.isArray(p.promptSources)
+    ? (p.promptSources as unknown[])
+        .map(normalizePromptSource)
+        .filter((s): s is PromptSource => s !== null)
+    : seedPromptSources;
+  const baseFolders = folders.length ? folders : normalizeFolders(seedFolders);
+  const foldersWithCollections =
+    version < 8 && !baseFolders.some((f) => f.name === COLLECTIONS_FOLDER)
+      ? normalizeFolders([
+          ...baseFolders,
+          {
+            id: 'folder-github-collections',
+            name: COLLECTIONS_FOLDER,
+            parent: null,
+            children: [],
+            icon: 'Globe',
+            color: '#FF6B35',
+            order: baseFolders.length,
+          },
+        ])
+      : baseFolders;
+
   return {
     prompts: prompts.length ? prompts : seedPrompts,
-    folders: folders.length ? folders : normalizeFolders(seedFolders),
+    folders: foldersWithCollections,
     versions,
     resources,
+    promptSources,
     selectedFolderId,
     editorMode: (p.editorMode as EditorMode) ?? 'edit',
     sortBy: (p.sortBy as SortKey) ?? 'updated',
@@ -222,6 +288,7 @@ interface PromtovaState {
   tags: Tag[];
   versions: PromptVersion[];
   resources: ResourceItem[];
+  promptSources: PromptSource[];
   selectedPromptId: PromptId | null;
   selectedFolderId: string; // 'all' | 'starred' | id папки
   searchQuery: string;
@@ -274,6 +341,13 @@ interface PromtovaState {
   /** Добавляет команду существующему ресурсу; дубликат с пустым описанием дополняет. */
   addResourceCommand: (resourceId: string, cmd: { command: string; description: string }) => boolean;
   removeResourceCommand: (resourceId: string, index: number) => void;
+
+  // Источники коллекций GitHub: реестр + синк в папку «Коллекции GitHub»
+  addPromptSource: (input: { repo: string; filePath?: string; format?: PromptSource['format']; category?: string; name?: string }) => PromptSource | null;
+  deletePromptSource: (id: string) => void;
+  setPromptSourceEnabled: (id: string, enabled: boolean) => void;
+  syncPromptSource: (id: string) => Promise<SyncOutcome & { error?: string }>;
+  syncAllPromptSources: () => Promise<SyncOutcome>;
 
   // Переменные (§4.2)
   setVar: (id: PromptId, key: string, value: string) => void;
@@ -345,6 +419,7 @@ export const usePromtovaStore = create<PromtovaState>()(
       tags: recomputeTags(seedPrompts),
       versions: [],
       resources: seedResources,
+      promptSources: seedPromptSources,
       selectedPromptId: 'seed-1',
       selectedFolderId: 'all',
       searchQuery: '',
@@ -576,6 +651,108 @@ export const usePromtovaStore = create<PromtovaState>()(
               : r,
           ),
         }));
+      },
+
+      addPromptSource: (input) => {
+        const parsed = parseGithubRepoInput(input.repo);
+        if (!parsed) return null;
+        const source: PromptSource = {
+          id: newId(),
+          name: input.name?.trim() || parsed.repo,
+          repo: parsed.repo,
+          url: parsed.url,
+          filePath: input.filePath?.trim() || 'README.md',
+          format: input.format ?? 'auto',
+          category: input.category?.trim() || '',
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        };
+        set((st) => ({ promptSources: [source, ...st.promptSources] }));
+        return source;
+      },
+
+      deletePromptSource: (id) => {
+        set((st) => ({ promptSources: st.promptSources.filter((s) => s.id !== id) }));
+      },
+
+      setPromptSourceEnabled: (id, enabled) => {
+        set((st) => ({
+          promptSources: st.promptSources.map((s) => (s.id === id ? { ...s, enabled } : s)),
+        }));
+      },
+
+      syncPromptSource: async (id) => {
+        const zero: SyncOutcome & { error?: string } = { added: 0, updated: 0, skippedEdited: 0, errors: [] };
+        const src = get().promptSources.find((s) => s.id === id);
+        if (!src) return { ...zero, error: 'Источник не найден' };
+        const now = new Date().toISOString();
+        try {
+          const { text } = await fetchGithubFile(src.repo, src.filePath);
+          const fetched = parsePromptCollection(text, src.format);
+          if (!fetched.length) throw new Error('В файле не нашлось промтов — проверьте путь и формат');
+          let outcome: SyncOutcome = { added: 0, updated: 0, skippedEdited: 0, errors: [] };
+          set((st) => {
+            const folders = st.folders.some((f) => f.name === COLLECTIONS_FOLDER)
+              ? st.folders
+              : normalizeFolders([
+                  ...st.folders,
+                  {
+                    id: newId(),
+                    name: COLLECTIONS_FOLDER,
+                    parent: null,
+                    children: [],
+                    icon: 'Globe',
+                    color: '#FF6B35',
+                    order: st.folders.length,
+                  } as Folder,
+                ]);
+            const merged = mergeSyncedPrompts(st.prompts, src, fetched, now);
+            outcome = {
+              added: merged.added,
+              updated: merged.updated,
+              skippedEdited: merged.skippedEdited,
+              errors: [],
+            };
+            return {
+              prompts: merged.prompts,
+              folders,
+              tags: recomputeTags(merged.prompts),
+              promptSources: st.promptSources.map((s) =>
+                s.id === id
+                  ? {
+                      ...s,
+                      lastSyncAt: now,
+                      lastError: undefined,
+                      lastImported: merged.added,
+                      lastResult: `Добавлено ${merged.added}, обновлено ${merged.updated}, пропущено ваших правок: ${merged.skippedEdited}`,
+                    }
+                  : s,
+              ),
+            };
+          });
+          return outcome;
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          set((st) => ({
+            promptSources: st.promptSources.map((s) =>
+              s.id === id ? { ...s, lastSyncAt: now, lastError: message } : s,
+            ),
+          }));
+          return { ...zero, error: message };
+        }
+      },
+
+      syncAllPromptSources: async () => {
+        const total: SyncOutcome = { added: 0, updated: 0, skippedEdited: 0, errors: [] };
+        const enabled = get().promptSources.filter((s) => s.enabled);
+        for (const src of enabled) {
+          const r = await get().syncPromptSource(src.id);
+          total.added += r.added;
+          total.updated += r.updated;
+          total.skippedEdited += r.skippedEdited;
+          if (r.error) total.errors.push(`${src.name}: ${r.error}`);
+        }
+        return total;
       },
 
       deletePrompt: (id) => {
@@ -1268,7 +1445,7 @@ export const usePromtovaStore = create<PromtovaState>()(
     }),
     {
       name: 'promtova-state',
-      version: 7,
+      version: 8,
       // Нативное хранилище (Electron → файл на диске; веб/тесты → in-memory) (§2.1)
       storage: createJSONStorage(() => nativeStorage),
       partialize: (s) => ({
@@ -1276,13 +1453,14 @@ export const usePromtovaStore = create<PromtovaState>()(
         folders: s.folders,
         versions: s.versions,
         resources: s.resources,
+        promptSources: s.promptSources,
         selectedFolderId: s.selectedFolderId,
         editorMode: s.editorMode,
         sortBy: s.sortBy,
         autosave: s.autosave,
         editorFontSize: s.editorFontSize,
       }),
-      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги), v6→v7 (команды сидов). */
+      /** Миграция данных старых версий (см. migratePersisted): v1→v2, v2→v3, v3→v4 (история), v4→v5 («Склад»), v5→v6 (каталоги), v6→v7 (команды), v7→v8 (источники коллекций). */
       migrate: migratePersisted,
       /** Теги — производные, пересчитываем после гидрации. */
       merge: (persisted, current) => {
@@ -1433,6 +1611,7 @@ interface UIState {
   settingsOpen: boolean;
   exportOpen: boolean;
   libraryOpen: boolean;
+  sourcesOpen: boolean;
   folderModalOpen: boolean;
   tagModalOpen: boolean;
   themeEditorOpen: boolean;
@@ -1462,6 +1641,8 @@ interface UIState {
   closeExport: () => void;
   openLibrary: () => void;
   closeLibrary: () => void;
+  openSources: () => void;
+  closeSources: () => void;
   openFolderModal: (parentId?: string | null) => void;
   closeFolderModal: () => void;
   openTagModal: () => void;
@@ -1494,6 +1675,7 @@ let toastCounter = 0;
 export const useUIStore = create<UIState>((set) => ({
   settingsOpen: false,
   libraryOpen: false,
+  sourcesOpen: false,
   exportOpen: false,
   folderModalOpen: false,
   tagModalOpen: false,
@@ -1517,6 +1699,8 @@ export const useUIStore = create<UIState>((set) => ({
   closeExport: () => set({ exportOpen: false }),
   openLibrary: () => set({ libraryOpen: true }),
   closeLibrary: () => set({ libraryOpen: false }),
+  openSources: () => set({ sourcesOpen: true }),
+  closeSources: () => set({ sourcesOpen: false }),
   openFolderModal: (parentId = null) =>
     // Создание папки идёт через единую форму FolderEditor (ЦЕЛЬ 2, §5.1):
     // create == edit, targetId = null.

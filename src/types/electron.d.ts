@@ -79,6 +79,8 @@ export type GithubReadmeResult =
 export interface NativeGithubApi {
   /** Скачивает README (только raw.githubusercontent.com, путь вида owner/repo/branch/README.md) через main — в обход CSP. */
   fetchReadme(url: string): Promise<GithubReadmeResult>;
+  /** Скачивает произвольный текстовый файл репозитория (коллекции промтов) через main. */
+  fetchText(url: string): Promise<GithubReadmeResult>;
 }
 
 export interface PromtovaApi {

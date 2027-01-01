@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('promtova', {
 
   github: {
     fetchReadme: (url) => ipcRenderer.invoke('github:fetchReadme', url),
+    fetchText: (url) => ipcRenderer.invoke('github:fetchText', url),
   },
 
   app: {

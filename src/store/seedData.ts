@@ -484,4 +484,5 @@ export const seedFolders: Folder[] = [
   { id: 'folder-marketing', name: 'Marketing', parent: null, children: [], icon: 'Megaphone', color: '#FF6B35', order: 1 },
   { id: 'folder-productivity', name: 'Productivity', parent: null, children: [], icon: 'Zap', color: '#35C98A', order: 2 },
   { id: 'folder-creative', name: 'Creative', parent: null, children: [], icon: 'Sparkles', color: '#C678DD', order: 3 },
+  { id: 'folder-github-collections', name: 'Коллекции GitHub', parent: null, children: [], icon: 'Globe', color: '#FF6B35', order: 4 },
 ];

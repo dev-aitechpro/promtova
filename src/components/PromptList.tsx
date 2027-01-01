@@ -11,6 +11,8 @@ import type { Prompt } from '../shared/types';
 import { Plus, Star, FileText, X, Check, Zap, ArrowUpDown, Pencil, Type, FolderInput } from 'lucide-react';
 import { copyToClipboard } from '../utils/copy';
 
+const PAGE_SIZE = 200;
+
 // =============== Prompt List ===============
 const PromptList = () => {
   // Селектор вместо подписки на весь стор: список не перерисовывается от
@@ -37,6 +39,11 @@ const PromptList = () => {
     })),
   );
   const [sortOpen, setSortOpen] = useState(false);
+  // Порционный рендер: большие синкнутые коллекции (1000+ промтов) не подвешивают UI
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [searchQuery, selectedFolderId, activeTagFilters, sortBy]);
   const sortWrapRef = useRef<HTMLDivElement>(null);
 
   // Закрытие дропдауна сортировки по клику вне — без полноэкранного overlay,
@@ -226,9 +233,22 @@ const PromptList = () => {
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {filtered.map((p, i) => (
+            {filtered.slice(0, visibleCount).map((p, i) => (
               <PromptCard key={p.id} prompt={p} index={i} active={selectedPromptId === p.id} />
             ))}
+            {filtered.length > visibleCount && (
+              <button
+                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                className="btn-press mt-1 rounded-lg border px-3 py-2 text-[11.5px] font-medium transition-colors"
+                style={{
+                  borderColor: 'var(--glass-border)',
+                  color: 'var(--text-secondary)',
+                  background: 'var(--glass-elevated)',
+                }}
+              >
+                Показать ещё · осталось {filtered.length - visibleCount} из {filtered.length}
+              </button>
+            )}
           </div>
         )}
       </div>
