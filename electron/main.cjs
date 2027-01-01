@@ -6,6 +6,7 @@ const path = require('path');
 const { app, BrowserWindow, clipboard, dialog, session, ipcMain, shell, net } = require('electron');
 
 const { createStore, registerStoreHandlers } = require('./storeService.cjs');
+const { applyBuiltinCollections } = require('./builtinCollections.cjs');
 const { registerFileHandlers } = require('./fileService.cjs');
 const { registerUpdater } = require('./updater.cjs');
 
@@ -125,6 +126,14 @@ app.whenReady().then(async () => {
 
   // --- IPC ---
   const store = createStore();
+  // Встроенные публичные коллекции GitHub: доливаем недостающие один раз
+  // на версию бандла ДО загрузки renderer, чтобы он сразу прочитал полную базу.
+  const builtinResult = applyBuiltinCollections(store);
+  if (!builtinResult.skipped) {
+    console.log('[main] встроенные коллекции применены:', JSON.stringify(builtinResult));
+  } else if (builtinResult.error) {
+    console.error('[main] встроенные коллекции не применены:', builtinResult.error);
+  }
   registerStoreHandlers(ipcMain, store);
   registerFileHandlers(ipcMain, dialog);
 

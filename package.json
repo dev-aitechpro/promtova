@@ -1,7 +1,7 @@
 {
   "name": "promtova",
   "private": true,
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Промтовая — IDE для промпт-инжиниринга",
   "type": "module",
   "main": "electron/main.cjs",
@@ -19,7 +19,8 @@
     "electron": "electron .",
     "electron:dev": "concurrently -k -n VITE,ELECTRON -c blue,magenta \"vite\" \"wait-on tcp:5173 && electron .\"",
     "desktop:build": "npm run build && electron-builder --win nsis",
-    "desktop:dir": "npm run build && electron-builder --win dir"
+    "desktop:dir": "npm run build && electron-builder --win dir",
+    "bundle:collections": "node scripts/build-collections-bundle.cjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

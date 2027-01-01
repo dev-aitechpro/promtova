@@ -26,6 +26,53 @@ declare module '*/electron/storeService.cjs' {
   export function registerStoreHandlers(ipcMain: unknown, store: unknown): void;
 }
 
+declare module '*/electron/builtinCollections.cjs' {
+  export const COLLECTIONS_FOLDER: string;
+  export const BUNDLE_VERSION: number;
+  export const MARKER_KEY: string;
+  export const PERSIST_VERSION: number;
+  export const DEFAULT_BUNDLE_PATH: string;
+  export interface BuiltinCollectionsBundle {
+    version: number;
+    folder?: Record<string, unknown>;
+    sources: Record<string, unknown>[];
+    prompts: Record<string, unknown>[];
+    fresh?: {
+      prompts?: Array<Record<string, unknown> & { name?: string }>;
+      folders?: Array<Record<string, unknown> & { name?: string }>;
+    };
+  }
+  export function loadBuiltinBundle(bundlePath?: string): BuiltinCollectionsBundle;
+  export function mergeBuiltinData(
+    persisted: unknown,
+    bundle: BuiltinCollectionsBundle,
+  ): {
+    changed: boolean;
+    fresh: boolean;
+    addedPrompts: number;
+    addedSources: number;
+    addedFolder: number;
+    persisted: { state: Record<string, unknown>; version: number };
+  };
+  export function applyBuiltinCollections(
+    store: unknown,
+    options?: {
+      markerKey?: string;
+      version?: number;
+      bundle?: BuiltinCollectionsBundle;
+      bundlePath?: string;
+    },
+  ): {
+    skipped: boolean;
+    fresh?: boolean;
+    wrote?: boolean;
+    addedPrompts?: number;
+    addedSources?: number;
+    addedFolder?: number;
+    error?: string;
+  };
+}
+
 declare module '*/electron/updater.cjs' {
   export function registerUpdater(
     win: unknown,
