@@ -62,8 +62,11 @@ const PromptList = () => {
     };
   }, [sortOpen]);
 
-  // Поисковый индекс пересобирается только при изменении промтов, не на каждый ввод.
-  const searchIndex = useMemo(() => buildSearchIndex(prompts), [prompts]);
+  // Поисковый индекс — ленивый: строится только при непустом запросе и только
+  // при смене промтов. Без запроса правки текста в редакторе индекс не трогают
+  // (важно на базах в тысячи промтов после синка коллекций).
+  const hasQuery = searchQuery.trim().length > 0;
+  const searchIndex = useMemo(() => (hasQuery ? buildSearchIndex(prompts) : []), [prompts, hasQuery]);
 
   const filtered = useMemo(() => {
     // Поиск — глобальный по всей базе (папка не ограничивает): ключевые слова
