@@ -87,9 +87,14 @@ const Editor = () => {
   // (хуки нельзя ставить после раннего возврата).
   const fullText = useMemo(() => (prompt ? getPromptText(prompt) : ''), [prompt]);
   const vars = useMemo(() => extractVariables(fullText), [fullText]);
+  // Превью нужно только в view/split; в чистом edit-режиме не парсим markdown вовсе —
+  // на больших промтах это десятки мс на открытие и каждую правку.
   const previewHtml = useMemo(
-    () => renderMarkdown(substituteVariables(fullText, prompt?.vars ?? {})),
-    [fullText, prompt],
+    () =>
+      editorMode === 'edit'
+        ? ''
+        : renderMarkdown(substituteVariables(fullText, prompt?.vars ?? {})),
+    [fullText, prompt, editorMode],
   );
 
   const availableTags = useMemo(() => tags.filter((t) => !prompt?.tags.includes(t.name)), [tags, prompt?.tags]);

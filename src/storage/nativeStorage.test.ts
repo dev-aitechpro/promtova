@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-  debouncedNativeStorage,
+  createDebouncedPersistStorage,
   flushPendingWrites,
   PERSIST_DEBOUNCE_MS,
   nativeStorage,
   resetMemoryStorage,
 } from './nativeStorage';
+
+const storage = createDebouncedPersistStorage<{ a: number }>();
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -17,33 +19,41 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('debouncedNativeStorage', () => {
-  it('не пишет сразу, а отдаёт последнее значение из pending', async () => {
-    debouncedNativeStorage.setItem('k', 'v1');
-    expect(await debouncedNativeStorage.getItem('k')).toBe('v1');
+describe('createDebouncedPersistStorage (object-level)', () => {
+  it('держит объект в pending без записи в хранилище, getItem отдаёт его же', async () => {
+    storage.setItem('k', { state: { a: 1 }, version: 9 });
+    expect(await storage.getItem('k')).toEqual({ state: { a: 1 }, version: 9 });
     expect(await nativeStorage.getItem('k')).toBeNull();
   });
 
-  it('сбрасывает таймер при повторной записи и пишет только последнее', async () => {
-    debouncedNativeStorage.setItem('k', 'v1');
+  it('сбрасывает таймер при повторной записи и пишет только последнее (сериализуя при флеше)', async () => {
+    storage.setItem('k', { state: { a: 1 }, version: 9 });
     vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS - 100);
-    debouncedNativeStorage.setItem('k', 'v2');
+    storage.setItem('k', { state: { a: 2 }, version: 9 });
     vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS - 100);
     expect(await nativeStorage.getItem('k')).toBeNull();
     vi.advanceTimersByTime(100);
-    expect(await nativeStorage.getItem('k')).toBe('v2');
+    const raw = await nativeStorage.getItem('k');
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw as string)).toEqual({ state: { a: 2 }, version: 9 });
   });
 
   it('flushPendingWrites пишет немедленно (beforeunload-сценарий)', async () => {
-    debouncedNativeStorage.setItem('k', 'v1');
+    storage.setItem('k', { state: { a: 3 }, version: 9 });
     flushPendingWrites();
-    expect(await nativeStorage.getItem('k')).toBe('v1');
+    const raw = await nativeStorage.getItem('k');
+    expect(JSON.parse(raw as string)).toEqual({ state: { a: 3 }, version: 9 });
   });
 
   it('removeItem отменяет отложенную запись', async () => {
-    debouncedNativeStorage.setItem('k', 'v1');
-    await debouncedNativeStorage.removeItem('k');
+    storage.setItem('k', { state: { a: 1 }, version: 9 });
+    await storage.removeItem('k');
     vi.advanceTimersByTime(PERSIST_DEBOUNCE_MS * 2);
     expect(await nativeStorage.getItem('k')).toBeNull();
+  });
+
+  it('getItem читает записанное ранее значение из хранилища', async () => {
+    await nativeStorage.setItem('k', JSON.stringify({ state: { a: 7 }, version: 9 }));
+    expect(await storage.getItem('k')).toEqual({ state: { a: 7 }, version: 9 });
   });
 });

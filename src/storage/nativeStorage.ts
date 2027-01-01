@@ -2,7 +2,7 @@
 // В Electron значения уходят в main-процесс через preload-мост и попадают в JSON-файл
 // на диске (electron-store). Веб-режим и vitest работают на in-memory адаптере —
 // НЕ на localStorage: обращений к web-хранилищам в коде нет вообще (§1.3, §10).
-import type { StateStorage } from 'zustand/middleware';
+import type { PersistStorage, StateStorage, StorageValue } from 'zustand/middleware';
 
 /** Память процесса — фолбэк для веб-режима и тестов. Ничего не пишет на диск. */
 const memory = new Map<string, string>();
@@ -68,14 +68,17 @@ export const nativeStorage: StateStorage = {
 };
 
 /**
- * Дебаунс-обёртка над nativeStorage для zustand-persist.
- * База выросла до ~90 МБ (6k+ промтов): полная сериализация+запись на каждое
- * изменение стора стоила ~350 мс и вешала печатание в редакторе. Теперь записи
- * копятся и пишутся одним проходом после 600 мс паузы, а при закрытии окна /
- * сворачивании вкладки — немедленно (flush), чтобы ничего не потерять.
+ * Дебаунс-хранилище persist НА УРОВНЕ ОБЪЕКТОВ (не строк).
+ * База выросла до ~90 МБ (6k+ промтов): JSON.stringify всего стейта на каждое
+ * изменение (~350 мс) вешал печатание и открытие промтов. Раньше дебаунс стоял
+ * ПОСЛЕ сериализации (createJSONStorage) — то есть сериализация всё равно
+ * платилась на каждый set. Теперь zustand отдаёт нам объект состояния,
+ * мы держим его в pending (без стрингдификации) и сериализуем один раз
+ * при флеше: после 600 мс паузы, при закрытии окна или сворачивании.
+ * Формат файла тот же ({state, version} JSON), совместимость полная.
  */
 export const PERSIST_DEBOUNCE_MS = 600;
-const pendingWrites = new Map<string, string>();
+const pendingWrites = new Map<string, StorageValue<unknown>>();
 const writeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export const flushPendingWrites = (name?: string): void => {
@@ -86,7 +89,7 @@ export const flushPendingWrites = (name?: string): void => {
     const timer = writeTimers.get(key);
     if (timer) clearTimeout(timer);
     writeTimers.delete(key);
-    void nativeStorage.setItem(key, value);
+    void nativeStorage.setItem(key, JSON.stringify(value));
   };
   if (name) flushOne(name);
   else [...pendingWrites.keys()].forEach(flushOne);
@@ -99,10 +102,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
-export const debouncedNativeStorage: StateStorage = {
-  getItem: (name) => pendingWrites.get(name) ?? nativeStorage.getItem(name),
+export const createDebouncedPersistStorage = <S,>(): PersistStorage<S> => ({
+  getItem: async (name) => {
+    const pending = pendingWrites.get(name);
+    if (pending) return pending as StorageValue<S>;
+    const raw = await nativeStorage.getItem(name);
+    return raw ? (JSON.parse(raw) as StorageValue<S>) : null;
+  },
   setItem: (name, value) => {
-    pendingWrites.set(name, value);
+    pendingWrites.set(name, value as StorageValue<unknown>);
     const prev = writeTimers.get(name);
     if (prev) clearTimeout(prev);
     writeTimers.set(
@@ -117,7 +125,7 @@ export const debouncedNativeStorage: StateStorage = {
     writeTimers.delete(name);
     await nativeStorage.removeItem(name);
   },
-};
+});
 
 /** Путь к файлу данных (для окна «Настройки»), null в веб-режиме. */
 export const getDataPath = (): string | null =>
