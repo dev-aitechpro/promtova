@@ -475,7 +475,7 @@ const PromptCard = memo(
     return (
       <div
         onClick={() => usePromtovaStore.getState().selectPrompt(prompt.id)}
-      className="prompt-card group relative box-border flex h-full flex-col overflow-hidden rounded-xl border p-3"
+      className="prompt-card group relative box-border flex h-full cursor-pointer flex-col overflow-hidden rounded-xl border p-3"
       style={{
         background: active
           ? 'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 24%, transparent), color-mix(in srgb, var(--bg-elevated) 62%, transparent))'
